@@ -1,0 +1,66 @@
+[build-system]
+build-backend = "setuptools.build_meta"
+requires = [
+    "setuptools>=77.0",
+]
+
+[project]
+name = "open-arg"
+version = "0.0.1"
+description = "Open arg that is a file."
+readme.content-type = "text/x-rst"
+readme.file = "README.rst"
+keywords = []
+license = "MIT"
+license-files = [
+    "LICENSE.txt",
+]
+authors = [
+    { name = "Johannes", email = "johannes.programming@gmail.com" },
+]
+requires-python = ">=3.11"
+classifiers = [
+    "Intended Audience :: Developers",
+    "Natural Language :: English",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Typing :: Typed",
+]
+dependencies = []
+urls.Download = "https://pypi.org/project/open-arg/#files"
+urls.Index = "https://pypi.org/project/open-arg/"
+urls.Source = "https://github.com/johannes-programming/open-arg/"
+urls.Website = "https://open-arg.johannes-programming.online/"
+
+[tool.ruff]
+line-length = 79
+lint.select = [
+    "ANN001",
+    "ANN002",
+    "ANN003",
+    "F",
+    "I",
+    "PLE0604",
+    "PLE0605",
+    "RUF022",
+    "RUF068",
+    "UP035",
+]
+
+[tool.pyproject-fmt]
+indent = 4
+keep_full_version = true
+max_supported_python = "3.15"
+
+[tool.mypy]
+files = [
+    ".",
+]
+python_version = "3.11"
+strict = true
