@@ -6,7 +6,7 @@ requires = [
 
 [project]
 name = "open-arg"
-version = "0.0.2"
+version = "0.1.0"
 description = "Open arg that is a file."
 readme.content-type = "text/x-rst"
 readme.file = "README.rst"
@@ -50,6 +50,7 @@ lint.select = [
     "PLE0605",
     "RUF022",
     "RUF068",
+    "TC",
     "UP035",
 ]
 
