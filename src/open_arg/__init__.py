@@ -15,14 +15,12 @@ if TYPE_CHECKING:
 @contextmanager
 def open_arg(*args: Any, **kwargs: Any) -> Any:
     bound: inspect.BoundArguments
-    file: Any
     mode: Any
     msg: str
     stream: Any
     bound = inspect.signature(open).bind(*args, **kwargs)
     bound.apply_defaults()
-    file = bound.arguments["file"]
-    if file != "-":
+    if str(bound.arguments["file"]) != "-":
         with open(*args, **kwargs) as stream:
             yield stream
         return
