@@ -6,7 +6,7 @@ requires = [
 
 [project]
 name = "open-arg"
-version = "0.1.0"
+version = "0.2.0"
 description = "Open arg that is a file."
 readme.content-type = "text/x-rst"
 readme.file = "README.rst"
