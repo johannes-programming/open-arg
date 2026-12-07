@@ -1,0 +1,47 @@
+Overview
+--------
+
+This project allows to open CLI arguments that are files.
+
+Installation
+------------
+
+To install ``open-arg``, you can use ``pip``. Open your terminal and run:
+
+.. code-block:: shell
+
+    pip install open-arg
+
+Features
+--------
+
+``open_arg.open_arg(*args: Any, **kwargs: Any) -> Any``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Testing
+-------
+
+This project can be tested though its file ``run_tests.py``.
+
+License
+-------
+
+This project is licensed under the MIT License.
+
+Links
+-----
+
+- Download: https://pypi.org/project/open-arg/#files
+- Index: https://pypi.org/project/open-arg/
+- Source: https://github.com/johannes-programming/open-arg/
+- Website: https://open-arg.johannes-programming.online/
+
+Impressum
+---------
+
+**Johannes Programming**
+
+- Name: Johannes
+- Email: johannes.programming@gmail.com
+- Homepage: https://www.johannes-programming.online/
+- Gravatar: https://www.johannes-programming.fyi/
