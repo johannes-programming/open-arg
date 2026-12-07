@@ -3,24 +3,28 @@ from __future__ import annotations
 __all__: list[str] = ["open_arg"]
 
 import inspect
+import os
 import sys
 from contextlib import contextmanager
 from gettext import gettext
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from typing import Any
+    from collections import abc
 
 
 @contextmanager
-def open_arg(*args: Any, **kwargs: Any) -> Any:
+def open_arg(*args: Any, **kwargs: Any) -> abc.Generator[Any]:
     bound: inspect.BoundArguments
     mode: Any
     msg: str
     stream: Any
     bound = inspect.signature(open).bind(*args, **kwargs)
     bound.apply_defaults()
-    if str(bound.arguments["file"]) != "-":
+    if (
+        isinstance(bound.arguments["file"], int)
+        or os.fsdecode(bound.arguments["file"]) != "-"
+    ):
         with open(*args, **kwargs) as stream:
             yield stream
         return
