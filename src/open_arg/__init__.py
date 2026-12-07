@@ -19,12 +19,14 @@ def open_arg(*args: Any, **kwargs: Any) -> abc.Generator[Any]:
     mode: Any
     msg: str
     stream: Any
+    text: str
     bound = inspect.signature(open).bind(*args, **kwargs)
     bound.apply_defaults()
-    if (
-        isinstance(bound.arguments["file"], int)
-        or os.fsdecode(bound.arguments["file"]) != "-"
-    ):
+    try:
+        text = os.fsdecode(bound.arguments["file"])
+    except TypeError:
+        text = ""
+    if text != "-":
         with open(*args, **kwargs) as stream:
             yield stream
         return
