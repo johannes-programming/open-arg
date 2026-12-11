@@ -6,7 +6,7 @@ requires = [
 
 [project]
 name = "open-arg"
-version = "0.3.1"
+version = "0.4.0"
 description = "Open arg that is a file."
 readme.content-type = "text/x-rst"
 readme.file = "README.rst"
@@ -37,16 +37,61 @@ urls.Download = "https://pypi.org/project/open-arg/#files"
 urls.Index = "https://pypi.org/project/open-arg/"
 urls.Source = "https://github.com/johannes-programming/open-arg/"
 urls.Website = "https://open-arg.johannes-programming.online/"
+scripts = {}
 
 [tool.ruff]
+required-version = "<1,>=0.17"
 line-length = 79
 indent-width = 4
+preview = false
 format.indent-style = "space"
 lint.select = [
     "ANN001",
     "ANN002",
     "ANN003",
-    "F",
+    "F401",
+    "F402",
+    "F403",
+    "F404",
+    "F405",
+    "F406",
+    "F407",
+    "F501",
+    "F502",
+    "F503",
+    "F504",
+    "F505",
+    "F506",
+    "F507",
+    "F508",
+    "F509",
+    "F521",
+    "F522",
+    "F523",
+    "F524",
+    "F525",
+    "F541",
+    "F601",
+    "F602",
+    "F621",
+    "F622",
+    "F631",
+    "F632",
+    "F633",
+    "F634",
+    "F701",
+    "F702",
+    "F704",
+    "F706",
+    "F707",
+    "F722",
+    "F811",
+    "F821",
+    "F822",
+    "F823",
+    "F841",
+    "F842",
+    "F901",
     "FURB105",
     "FURB110",
     "FURB116",
@@ -69,7 +114,8 @@ lint.select = [
     "FURB187",
     "FURB188",
     "FURB192",
-    "I",
+    "I001",
+    "I002",
     "PLE0604",
     "PLE0605",
     "RUF001",
@@ -122,7 +168,14 @@ lint.select = [
     "RUF103",
     "RUF104",
     "RUF200",
-    "TC",
+    "TC001",
+    "TC002",
+    "TC003",
+    "TC004",
+    "TC005",
+    "TC006",
+    "TC007",
+    "TC010",
     "UP001",
     "UP003",
     "UP004",
