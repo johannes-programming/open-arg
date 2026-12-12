@@ -10,7 +10,7 @@ import operator
 import os
 import sys
 import tempfile
-from typing import IO, TYPE_CHECKING, Never, Self, SupportsIndex
+from typing import IO, TYPE_CHECKING, Never, Self, SupportsIndex, TextIO
 
 if TYPE_CHECKING:
     from collections import abc
@@ -28,10 +28,10 @@ def open_arg(
     newline: str | None = None,
     closefd: bool = True,
     opener: abc.Callable[[str, int], int] | None = None,
-) -> abc.Iterator[IO[str] | IO[bytes]]:
+) -> abc.Iterator[TextIO | IO[bytes]]:
     file_: int | str
-    sim: IO[str] | IO[bytes]
-    stream: IO[str] | IO[bytes]
+    sim: TextIO | IO[bytes]
+    stream: TextIO | IO[bytes]
     if isinstance(file, SupportsIndex):
         file_ = operator.index(file)
     else:
@@ -70,7 +70,7 @@ def _validate(
 ) -> tuple[bool, bool, bool, str, str | None, str | None]:
     binary: bool
     layer: IO[bytes]
-    probe: IO[str] | IO[bytes]
+    probe: TextIO | IO[bytes]
     raw: IO[bytes]
     target: io.FileIO
     # A private, empty, seekable file is solely an argument-validation target.
@@ -101,10 +101,10 @@ def _validate(
 
 
 def _unique(
-    *objects: IO[str] | IO[bytes] | None,
-) -> list[IO[str] | IO[bytes]]:
-    obj: IO[str] | IO[bytes] | None
-    result: list[IO[str] | IO[bytes]]
+    *objects: TextIO | IO[bytes] | None,
+) -> list[TextIO | IO[bytes]]:
+    obj: TextIO | IO[bytes] | None
+    result: list[TextIO | IO[bytes]]
     result = []
     for obj in objects:
         if obj is not None and not any(obj is x for x in result):
@@ -117,7 +117,7 @@ def _unsupported(operation: str) -> Never:
 
 
 def _binary_layer(
-    stream: IO[str] | IO[bytes] | None,
+    stream: TextIO | IO[bytes] | None,
 ) -> IO[bytes] | None:
     if stream is None:
         return None
@@ -138,9 +138,9 @@ class _Raw(io.RawIOBase):
     def __init__(
         self: Self,
         /,
-        reader: IO[str] | IO[bytes] | None,
-        writer: IO[str] | IO[bytes] | None,
-        owners: list[IO[str] | IO[bytes]],
+        reader: TextIO | IO[bytes] | None,
+        writer: TextIO | IO[bytes] | None,
+        owners: list[TextIO | IO[bytes]],
         mode: str,
     ) -> None:
         super().__init__()
@@ -153,8 +153,8 @@ class _Raw(io.RawIOBase):
         if self.closed:
             raise ValueError("I/O operation on closed file")
 
-    def _one(self: Self, /, operation: str) -> IO[str] | IO[bytes]:
-        endpoints: list[IO[str] | IO[bytes]]
+    def _one(self: Self, /, operation: str) -> TextIO | IO[bytes]:
+        endpoints: list[TextIO | IO[bytes]]
         self._check()
         endpoints = _unique(self._reader, self._writer)
         if len(endpoints) != 1:
@@ -170,7 +170,7 @@ class _Raw(io.RawIOBase):
         return self._writer is not None
 
     def seekable(self: Self, /) -> bool:
-        endpoints: list[IO[str] | IO[bytes]]
+        endpoints: list[TextIO | IO[bytes]]
         self._check()
         endpoints = _unique(self._reader, self._writer)
         return len(endpoints) == 1 and endpoints[0].seekable()
@@ -230,13 +230,13 @@ class _Raw(io.RawIOBase):
         return all([s.isatty() for s in _unique(self._reader, self._writer)])
 
     def flush(self: Self, /) -> None:
-        stream: IO[str] | IO[bytes]
+        stream: TextIO | IO[bytes]
         self._check()
         for stream in _unique(self._reader, self._writer):
             stream.flush()
 
     def close(self: Self, /) -> None:
-        owner: IO[str] | IO[bytes]
+        owner: TextIO | IO[bytes]
         stack: contextlib.ExitStack
         if self.closed:
             return
@@ -279,10 +279,10 @@ class _Pair(io.BufferedRWPair):
 
 
 def _buffered(
-    reader: IO[str] | IO[bytes] | None,
-    writer: IO[str] | IO[bytes] | None,
-    reader_owner: IO[str] | IO[bytes] | None,
-    writer_owner: IO[str] | IO[bytes] | None,
+    reader: TextIO | IO[bytes] | None,
+    writer: TextIO | IO[bytes] | None,
+    reader_owner: TextIO | IO[bytes] | None,
+    writer_owner: TextIO | IO[bytes] | None,
     size: int,
     raw_mode: str,
 ) -> io.RawIOBase | io.BufferedIOBase:
@@ -315,8 +315,8 @@ class _TextView(io.TextIOBase):
     def __init__(
         self: Self,
         /,
-        reader: IO[str] | None,
-        writer: IO[str] | None,
+        reader: TextIO | None,
+        writer: TextIO | None,
         mode: str,
     ) -> None:
         super().__init__()
@@ -328,21 +328,21 @@ class _TextView(io.TextIOBase):
         if self.closed:
             raise ValueError("I/O operation on closed file")
 
-    def _one(self: Self, /, operation: str) -> IO[str]:
-        endpoints: list[IO[str] | IO[bytes]]
+    def _one(self: Self, /, operation: str) -> TextIO:
+        endpoints: list[TextIO | IO[bytes]]
         self._check()
         endpoints = _unique(self._reader, self._writer)
         if len(endpoints) != 1:
             _unsupported(operation)
         return endpoints[0]
 
-    def _read(self: Self, /) -> IO[str]:
+    def _read(self: Self, /) -> TextIO:
         self._check()
         if self._reader is None:
             _unsupported("read")
         return self._reader
 
-    def _write(self: Self, /) -> IO[str]:
+    def _write(self: Self, /) -> TextIO:
         self._check()
         if self._writer is None:
             _unsupported("write")
@@ -377,7 +377,7 @@ class _TextView(io.TextIOBase):
         return self._writer is not None
 
     def seekable(self: Self, /) -> bool:
-        endpoints: list[IO[str] | IO[bytes]]
+        endpoints: list[TextIO | IO[bytes]]
         self._check()
         endpoints = _unique(self._reader, self._writer)
         return len(endpoints) == 1 and endpoints[0].seekable()
@@ -415,14 +415,14 @@ class _TextView(io.TextIOBase):
         return all([s.isatty() for s in _unique(self._reader, self._writer)])
 
     def flush(self: Self, /) -> None:
-        stream: IO[str] | IO[bytes]
+        stream: TextIO | IO[bytes]
         self._check()
         for stream in _unique(self._reader, self._writer):
             stream.flush()
 
     def close(self: Self, /) -> None:
         stack: contextlib.ExitStack
-        stream: IO[str] | IO[bytes]
+        stream: TextIO | IO[bytes]
         if self.closed:
             return
         with contextlib.ExitStack() as stack:
@@ -440,25 +440,25 @@ def _simulate(
     errors: str | None,
     mode: str,
     newline: str | None,
-) -> abc.Iterator[IO[str] | IO[bytes]]:
+) -> abc.Iterator[TextIO | IO[bytes]]:
     binary: bool
     buffer: io.RawIOBase | io.BufferedIOBase
     buffering_: int
     construction: contextlib.ExitStack
     encoding_: str | None
     errors_: str | None
-    r: IO[str] | None
+    r: TextIO | None
     raw_mode: str
-    reader: IO[str] | IO[bytes] | None
-    reader_owner: IO[str] | None
+    reader: TextIO | IO[bytes] | None
+    reader_owner: TextIO | None
     reading: bool
     size: int
-    stdin: IO[str]
-    stdout: IO[str]
-    stream: IO[str] | IO[bytes]
-    w: IO[str] | None
-    writer: IO[str] | IO[bytes] | None
-    writer_owner: IO[str] | None
+    stdin: TextIO
+    stdout: TextIO
+    stream: TextIO | IO[bytes]
+    w: TextIO | None
+    writer: TextIO | IO[bytes] | None
+    writer_owner: TextIO | None
     writing: bool
     buffering_ = operator.index(buffering)
     # Capture before validation and retain these exact owners until closing.
