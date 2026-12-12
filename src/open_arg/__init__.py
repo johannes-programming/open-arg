@@ -45,7 +45,7 @@ def open_arg(
         ) as sim:
             yield sim
     else:
-        with open(
+        with open(  # type: ignore[call-overload, misc]
             file=file_,
             mode=mode,
             buffering=buffering,
