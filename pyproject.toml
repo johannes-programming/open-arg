@@ -32,7 +32,9 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
     "Typing :: Typed",
 ]
-dependencies = []
+dependencies = [
+    "typing-extensions<5,>=4.14",
+]
 urls.Download = "https://pypi.org/project/open-arg/#files"
 urls.Index = "https://pypi.org/project/open-arg/"
 urls.Source = "https://github.com/johannes-programming/open-arg/"

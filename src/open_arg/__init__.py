@@ -15,6 +15,8 @@ from typing import IO, TYPE_CHECKING, Never, Self, SupportsIndex
 if TYPE_CHECKING:
     from collections import abc
 
+    from typing_extensions import Writer
+
 
 @contextlib.contextmanager
 def open_arg(
@@ -387,7 +389,9 @@ class _TextView(io.TextIOBase):
         return self._read().readline(size)
 
     def write(self: Self, /, s: str) -> int:
-        return self._write().write(s)
+        writer: Writer[str]
+        writer = self._write()
+        return writer.write(s)
 
     def tell(self: Self, /) -> int:
         return self._one("tell").tell()
