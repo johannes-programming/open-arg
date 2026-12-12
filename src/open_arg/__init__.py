@@ -10,7 +10,7 @@ import operator
 import os
 import sys
 import tempfile
-from typing import IO, TYPE_CHECKING, Never, Self, SupportsIndex, TextIO
+from typing import IO, TYPE_CHECKING, Never, Self, SupportsIndex, TextIO, TypeVar
 
 if TYPE_CHECKING:
     from collections import abc
@@ -100,11 +100,14 @@ def _validate(
             )
 
 
+_T = TypeVar("_T")
+
+
 def _unique(
-    *objects: TextIO | IO[bytes] | None,
-) -> list[TextIO | IO[bytes]]:
-    obj: TextIO | IO[bytes] | None
-    result: list[TextIO | IO[bytes]]
+    *objects: _T | None,
+) -> list[_T]:
+    obj: _T | None
+    result: list[_T]
     result = []
     for obj in objects:
         if obj is not None and not any(obj is x for x in result):
@@ -329,7 +332,7 @@ class _TextView(io.TextIOBase):
             raise ValueError("I/O operation on closed file")
 
     def _one(self: Self, /, operation: str) -> TextIO:
-        endpoints: list[TextIO | IO[bytes]]
+        endpoints: list[TextIO]
         self._check()
         endpoints = _unique(self._reader, self._writer)
         if len(endpoints) != 1:
@@ -377,7 +380,7 @@ class _TextView(io.TextIOBase):
         return self._writer is not None
 
     def seekable(self: Self, /) -> bool:
-        endpoints: list[TextIO | IO[bytes]]
+        endpoints: list[TextIO]
         self._check()
         endpoints = _unique(self._reader, self._writer)
         return len(endpoints) == 1 and endpoints[0].seekable()
