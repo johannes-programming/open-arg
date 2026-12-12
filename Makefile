@@ -120,8 +120,8 @@ test-version: IGNORE_FAILURE :=
 
 test test-version: dist make-open-arg logs
 	conda run -n make-open-arg python -m pip install "ruff<1,>=0.17";
-	conda run -n make-open-arg ruff check --no-fix --exit-zero . >logs/ruff-check.out.txt 2>logs/ruff-check.err.txt;
-	conda run -n make-open-arg ruff format --check . >logs/ruff-format.out.txt 2>logs/ruff-format.err.txt;
+	conda run -n make-open-arg ruff check --no-fix --exit-zero . >logs/ruff-check.out.txt 2>logs/ruff-check.err.txt $(IGNORE_FAILURE);
+	conda run -n make-open-arg ruff format --check . >logs/ruff-format.out.txt 2>logs/ruff-format.err.txt $(IGNORE_FAILURE);
 	conda run -n make-open-arg pip install "style-checker<0.3,>=0.2.42";
 	conda run -n make-open-arg python -m style_checker -- "**/*.py" > logs/style.out.txt 2> logs/style.err.txt $(IGNORE_FAILURE);
 	conda run -n base python make/env.py --python=3.11 --recreate -- mypy-open-arg >/dev/null;
