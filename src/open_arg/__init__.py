@@ -19,12 +19,56 @@ from typing import (
     TextIO,
     TypeVar,
     cast,
+    overload,
 )
 
 if TYPE_CHECKING:
     from collections import abc
 
+    from _typeshed import OpenBinaryMode, OpenTextMode
     from typing_extensions import Buffer, Writer
+
+
+@overload
+@contextlib.contextmanager
+def open_arg(
+    file: str | bytes | os.PathLike[str] | os.PathLike[bytes] | SupportsIndex,
+    mode: OpenTextMode = "r",
+    buffering: SupportsIndex = -1,
+    encoding: str | None = None,
+    errors: str | None = None,
+    newline: str | None = None,
+    closefd: bool = True,
+    opener: abc.Callable[[str, int], int] | None = None,
+) -> abc.Iterator[TextIO]: ...
+
+
+@overload
+@contextlib.contextmanager
+def open_arg(
+    file: str | bytes | os.PathLike[str] | os.PathLike[bytes] | SupportsIndex,
+    mode: OpenBinaryMode,
+    buffering: SupportsIndex = -1,
+    encoding: str | None = None,
+    errors: str | None = None,
+    newline: str | None = None,
+    closefd: bool = True,
+    opener: abc.Callable[[str, int], int] | None = None,
+) -> abc.Iterator[IO[bytes]]: ...
+
+
+@overload
+@contextlib.contextmanager
+def open_arg(
+    file: str | bytes | os.PathLike[str] | os.PathLike[bytes] | SupportsIndex,
+    mode: str = "r",
+    buffering: SupportsIndex = -1,
+    encoding: str | None = None,
+    errors: str | None = None,
+    newline: str | None = None,
+    closefd: bool = True,
+    opener: abc.Callable[[str, int], int] | None = None,
+) -> abc.Iterator[TextIO | IO[bytes]]: ...
 
 
 @contextlib.contextmanager
