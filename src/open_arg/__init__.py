@@ -98,7 +98,9 @@ def _validate(
         ) as probe:
             binary = "b" in mode
             layer = (
-                cast(IO[bytes], probe) if binary else cast(TextIO, probe).buffer
+                cast("IO[bytes]", probe)
+                if binary
+                else cast("TextIO", probe).buffer
             )
             raw = layer if isinstance(layer, io.RawIOBase) else layer.raw  # type: ignore[attr-defined]
             return (
@@ -106,8 +108,8 @@ def _validate(
                 probe.writable(),
                 binary,
                 raw.mode,
-                None if binary else cast(TextIO, probe).encoding,
-                None if binary else cast(TextIO, probe).errors,
+                None if binary else cast("TextIO", probe).encoding,
+                None if binary else cast("TextIO", probe).errors,
             )
 
 
@@ -211,7 +213,7 @@ class _Raw(io.RawIOBase):
         data = self._reader.read(len(view))
         if data is None:
             return None
-        view[: len(data)] = cast(bytes, data)
+        view[: len(data)] = cast("bytes", data)
         return len(data)
 
     def write(self: Self, /, b: Buffer) -> int | None:
@@ -535,7 +537,7 @@ def _simulate(
                     or (buffering_ < 0 and writer.isatty()),
                 )
                 construction.callback(w.close)
-            stream = cast(TextIO, _TextView(r, w, mode))
+            stream = cast("TextIO", _TextView(r, w, mode))
             construction.pop_all()
         with stream:
             yield stream
@@ -551,7 +553,7 @@ def _simulate(
         )
         construction.callback(buffer.close)
         if binary:
-            stream = cast(IO[bytes], buffer)
+            stream = cast("IO[bytes]", buffer)
         else:
             stream = io.TextIOWrapper(  # type: ignore[type-var]
                 buffer,
