@@ -10,7 +10,15 @@ import operator
 import os
 import sys
 import tempfile
-from typing import IO, TYPE_CHECKING, Never, Self, SupportsIndex, TextIO, TypeVar
+from typing import (
+    IO,
+    TYPE_CHECKING,
+    Never,
+    Self,
+    SupportsIndex,
+    TextIO,
+    TypeVar,
+)
 
 if TYPE_CHECKING:
     from collections import abc
