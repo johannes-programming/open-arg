@@ -40,7 +40,8 @@ def open_arg(
     newline: str | None = None,
     closefd: bool = True,
     opener: abc.Callable[[str, int], int] | None = None,
-) -> abc.Iterator[TextIO]: ...
+) -> abc.Iterator[TextIO]:
+    "..."
 
 
 @overload
@@ -54,7 +55,8 @@ def open_arg(
     newline: str | None = None,
     closefd: bool = True,
     opener: abc.Callable[[str, int], int] | None = None,
-) -> abc.Iterator[IO[bytes]]: ...
+) -> abc.Iterator[IO[bytes]]:
+    "..."
 
 
 @overload
@@ -68,7 +70,8 @@ def open_arg(
     newline: str | None = None,
     closefd: bool = True,
     opener: abc.Callable[[str, int], int] | None = None,
-) -> abc.Iterator[TextIO | IO[bytes]]: ...
+) -> abc.Iterator[TextIO | IO[bytes]]:
+    "..."
 
 
 @contextlib.contextmanager
@@ -82,6 +85,7 @@ def open_arg(
     closefd: bool = True,
     opener: abc.Callable[[str, int], int] | None = None,
 ) -> abc.Iterator[TextIO | IO[bytes]]:
+    "..."
     file_: int | str
     sim: TextIO | IO[bytes]
     stream: TextIO | IO[bytes]
