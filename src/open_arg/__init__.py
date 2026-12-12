@@ -18,12 +18,13 @@ from typing import (
     SupportsIndex,
     TextIO,
     TypeVar,
+    cast,
 )
 
 if TYPE_CHECKING:
     from collections import abc
 
-    from typing_extensions import Writer
+    from typing_extensions import Buffer, Writer
 
 
 @contextlib.contextmanager
@@ -96,15 +97,17 @@ def _validate(
             opener=lambda path, flags: os.dup(target.fileno()),
         ) as probe:
             binary = "b" in mode
-            layer = probe if binary else probe.buffer
-            raw = layer if isinstance(layer, io.RawIOBase) else layer.raw
+            layer = (
+                cast(IO[bytes], probe) if binary else cast(TextIO, probe).buffer
+            )
+            raw = layer if isinstance(layer, io.RawIOBase) else layer.raw  # type: ignore[attr-defined]
             return (
                 probe.readable(),
                 probe.writable(),
                 binary,
                 raw.mode,
-                None if binary else probe.encoding,
-                None if binary else probe.errors,
+                None if binary else cast(TextIO, probe).encoding,
+                None if binary else cast(TextIO, probe).errors,
             )
 
 
@@ -186,7 +189,7 @@ class _Raw(io.RawIOBase):
         endpoints = _unique(self._reader, self._writer)
         return len(endpoints) == 1 and endpoints[0].seekable()
 
-    def readinto(self: Self, /, b: bytearray | memoryview) -> int | None:
+    def readinto(self: Self, /, b: Buffer) -> int | None:
         data: str | bytes | None
         readinto: abc.Callable[[memoryview], int | None] | None
         view: memoryview
@@ -194,23 +197,31 @@ class _Raw(io.RawIOBase):
         if self._reader is None:
             _unsupported("read")
         view = memoryview(b).cast("B")
-        readinto = getattr(self._reader, "readinto1", None)
+        readinto = cast(
+            "abc.Callable[[memoryview], int | None] | None",
+            getattr(self._reader, "readinto1", None),
+        )
         if readinto is None:
-            readinto = getattr(self._reader, "readinto", None)
+            readinto = cast(
+                "abc.Callable[[memoryview], int | None] | None",
+                getattr(self._reader, "readinto", None),
+            )
         if readinto is not None:
             return readinto(view)
         data = self._reader.read(len(view))
         if data is None:
             return None
-        view[: len(data)] = data
+        view[: len(data)] = cast(bytes, data)
         return len(data)
 
-    def write(self: Self, /, b: bytes | bytearray | memoryview) -> int | None:
+    def write(self: Self, /, b: Buffer) -> int | None:
         written: int | None
         self._check()
         if self._writer is None:
             _unsupported("write")
-        written = self._writer.write(b)
+        written = cast(
+            "abc.Callable[[Buffer], int | None]", self._writer.write
+        )(b)
         # The outer layer controls buffering. Do not leave its flushed
         # bytes stranded in an already-buffered captured output stream.
         self._writer.flush()
@@ -228,22 +239,26 @@ class _Raw(io.RawIOBase):
         offset: SupportsIndex,
         whence: int = io.SEEK_SET,
     ) -> int:
-        return self._one("seek").seek(offset, whence)
+        return self._one("seek").seek(offset, whence)  # type: ignore[arg-type]
 
     def truncate(self: Self, /, size: SupportsIndex | None = None) -> int:
         self._check()
         if self._writer is None:
             _unsupported("truncate")
-        return self._writer.truncate(size)
+        return self._writer.truncate(size)  # type: ignore[arg-type]
 
     def isatty(self: Self, /) -> bool:
+        endpoints: list[TextIO | IO[bytes]]
         self._check()
-        return all([s.isatty() for s in _unique(self._reader, self._writer)])
+        endpoints = _unique(self._reader, self._writer)
+        return all([s.isatty() for s in endpoints])
 
     def flush(self: Self, /) -> None:
+        endpoints: list[TextIO | IO[bytes]]
         stream: TextIO | IO[bytes]
         self._check()
-        for stream in _unique(self._reader, self._writer):
+        endpoints = _unique(self._reader, self._writer)
+        for stream in endpoints:
             stream.flush()
 
     def close(self: Self, /) -> None:
@@ -360,15 +375,15 @@ class _TextView(io.TextIOBase):
         return self._writer
 
     @property
-    def encoding(self: Self, /) -> str | None:
+    def encoding(self: Self, /) -> str | None:  # type: ignore[override]
         return self._one("encoding").encoding
 
     @property
-    def errors(self: Self, /) -> str | None:
+    def errors(self: Self, /) -> str | None:  # type: ignore[override]
         return self._one("errors").errors
 
     @property
-    def newlines(self: Self, /) -> str | tuple[str, ...] | None:
+    def newlines(self: Self, /) -> str | tuple[str, ...] | None:  # type: ignore[override]
         return self._read().newlines if self._reader is not None else None
 
     @property
@@ -393,11 +408,13 @@ class _TextView(io.TextIOBase):
         endpoints = _unique(self._reader, self._writer)
         return len(endpoints) == 1 and endpoints[0].seekable()
 
-    def read(self: Self, /, size: SupportsIndex = -1) -> str:
-        return self._read().read(size)
+    def read(self: Self, /, size: SupportsIndex | None = -1) -> str:
+        return self._read().read(size)  # type: ignore[arg-type]
 
-    def readline(self: Self, /, size: SupportsIndex = -1) -> str:
-        return self._read().readline(size)
+    def readline(  # type: ignore[override]
+        self: Self, /, size: SupportsIndex | None = -1
+    ) -> str:
+        return self._read().readline(size)  # type: ignore[arg-type]
 
     def write(self: Self, /, s: str) -> int:
         writer: Writer[str]
@@ -413,10 +430,10 @@ class _TextView(io.TextIOBase):
         offset: SupportsIndex,
         whence: int = io.SEEK_SET,
     ) -> int:
-        return self._one("seek").seek(offset, whence)
+        return self._one("seek").seek(offset, whence)  # type: ignore[arg-type]
 
     def truncate(self: Self, /, size: SupportsIndex | None = None) -> int:
-        return self._write().truncate(size)
+        return self._write().truncate(size)  # type: ignore[arg-type]
 
     def fileno(self: Self, /) -> int:
         return self._one("fileno").fileno()
@@ -501,7 +518,7 @@ def _simulate(
             r = reader_owner
             w = writer_owner
             if reader is not None:
-                r = io.TextIOWrapper(
+                r = io.TextIOWrapper(  # type: ignore[type-var]
                     _buffered(reader, None, reader_owner, None, size, "rb"),
                     encoding=encoding_,
                     errors=errors_,
@@ -509,7 +526,7 @@ def _simulate(
                 )
                 construction.callback(r.close)
             if writer is not None:
-                w = io.TextIOWrapper(
+                w = io.TextIOWrapper(  # type: ignore[type-var]
                     _buffered(None, writer, None, writer_owner, size, "wb"),
                     encoding=encoding_,
                     errors=errors_,
@@ -518,7 +535,7 @@ def _simulate(
                     or (buffering_ < 0 and writer.isatty()),
                 )
                 construction.callback(w.close)
-            stream = _TextView(r, w, mode)
+            stream = cast(TextIO, _TextView(r, w, mode))
             construction.pop_all()
         with stream:
             yield stream
@@ -534,9 +551,9 @@ def _simulate(
         )
         construction.callback(buffer.close)
         if binary:
-            stream = buffer
+            stream = cast(IO[bytes], buffer)
         else:
-            stream = io.TextIOWrapper(
+            stream = io.TextIOWrapper(  # type: ignore[type-var]
                 buffer,
                 encoding=encoding_,
                 errors=errors_,
@@ -544,7 +561,7 @@ def _simulate(
                 line_buffering=buffering_ == 1
                 or (buffering_ < 0 and buffer.isatty()),
             )
-            stream.mode = mode
+            stream.mode = mode  # type: ignore[misc]
         construction.pop_all()
     with stream:
         yield stream
