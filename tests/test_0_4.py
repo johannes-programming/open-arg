@@ -324,7 +324,7 @@ class OpenArgTests(unittest.TestCase):
 
     def test_dash_output_captured_at_entry(self: Self, /) -> None:
         captured: IO[str]
-        manager: AbstractContextManager[IO[str] | IO[bytes]]
+        manager: AbstractContextManager[IO[str]]
         other: IO[str]
         other_path: Path
         stream: IO[Any]

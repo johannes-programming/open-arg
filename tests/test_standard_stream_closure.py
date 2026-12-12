@@ -161,10 +161,12 @@ class TestStandardStreamClosure(unittest.TestCase):
         expected: tuple[bool, bool],
         exceptional: bool,
     ) -> None:
+        cases: tuple[_CloseKwargs, ...]
         kwargs: _CloseKwargs
         mode: str
         mode = base_mode + suffix
-        for kwargs in ({}, {"closefd": True}):
+        cases = ({}, {"closefd": True})
+        for kwargs in cases:
             with self.subTest(
                 mode=mode,
                 closefd=kwargs.get("closefd", "default"),
