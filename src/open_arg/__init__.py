@@ -60,30 +60,84 @@ BUFFERED_WRITER_MODES: Final[tuple[str, ...]] = (
     "wb",
     "xb",
 )
-
-
-def check_mode(mode: str, /) -> None:
-    """..."""
-    chars: set[str]
-    count: int
-    mode.encode("utf-8")
-    if "\0" in mode:
-        raise ValueError("embedded null character")
-    chars = set(mode)
-    if chars - set("rwaxbt+") or len(chars) != len(mode):
-        raise ValueError(f"invalid mode: {mode!r}")
-    if "b" in chars and "t" in chars:
-        raise ValueError("can't have text and binary mode at once")
-    count = len(chars & set("rwax"))
-    if count > 1:
-        raise ValueError(
-            "must have exactly one of create/read/write/append mode"
-        )
-    if count == 0:
-        raise ValueError(
-            "Must have exactly one of create/read/write/append "
-            "mode and at most one plus"
-        )
+MODES: Final[tuple[str, ...]] = (
+    "+a",
+    "+ab",
+    "+at",
+    "+ba",
+    "+br",
+    "+bw",
+    "+bx",
+    "+r",
+    "+rb",
+    "+rt",
+    "+ta",
+    "+tr",
+    "+tw",
+    "+tx",
+    "+w",
+    "+wb",
+    "+wt",
+    "+x",
+    "+xb",
+    "+xt",
+    "a",
+    "a+",
+    "a+b",
+    "a+t",
+    "ab",
+    "ab+",
+    "at",
+    "at+",
+    "b+a",
+    "b+r",
+    "b+w",
+    "b+x",
+    "ba",
+    "ba+",
+    "br",
+    "br+",
+    "bw",
+    "bw+",
+    "bx",
+    "bx+",
+    "r",
+    "r+",
+    "r+b",
+    "r+t",
+    "rb",
+    "rb+",
+    "rt",
+    "rt+",
+    "t+a",
+    "t+r",
+    "t+w",
+    "t+x",
+    "ta",
+    "ta+",
+    "tr",
+    "tr+",
+    "tw",
+    "tw+",
+    "tx",
+    "tx+",
+    "w",
+    "w+",
+    "w+b",
+    "w+t",
+    "wb",
+    "wb+",
+    "wt",
+    "wt+",
+    "x",
+    "x+",
+    "x+b",
+    "x+t",
+    "xb",
+    "xb+",
+    "xt",
+    "xt+",
+)
 
 
 @contextlib.contextmanager
@@ -99,7 +153,9 @@ def open_arg(
 ) -> abc.Iterator[TextIO | IO[bytes]]:
     "..."
     buffering_: int
+    chars: set[str]
     cm: TextIO | IO[bytes]
+    count: int
     file_: int | str
     stream: TextIO | IO[bytes]
 
@@ -108,8 +164,6 @@ def open_arg(
     else:
         file_ = os.fsdecode(file)
     buffering_ = operator.index(buffering)
-
-    check_mode(mode)
 
     if file_ != "-":
         cm = open(  # type: ignore[call-overload, misc]
@@ -121,6 +175,24 @@ def open_arg(
             newline=newline,
             closefd=closefd,
             opener=opener,
+        )
+    elif mode not in MODES:
+        mode.encode("utf-8")
+        if "\0" in mode:
+            raise ValueError("embedded null character")
+        chars = set(mode)
+        if chars - set("rwaxbt+") or len(chars) != len(mode):
+            raise ValueError(f"invalid mode: {mode!r}")
+        if "b" in chars and "t" in chars:
+            raise ValueError("can't have text and binary mode at once")
+        count = len(chars & set("rwax"))
+        if count > 1:
+            raise ValueError(
+                "must have exactly one of create/read/write/append mode"
+            )
+        raise ValueError(
+            "Must have exactly one of create/read/write/append "
+            "mode and at most one plus"
         )
     elif buffering_ == 0:
         cm = _raw_i_o_base(
