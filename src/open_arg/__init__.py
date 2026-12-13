@@ -27,23 +27,50 @@ if TYPE_CHECKING:
 
     from typing_extensions import Buffer, TypeAliasType, Writer
 
-    OpenTextMode = TypeAliasType(
-        "OpenTextMode",
-        Literal["r", "rt", "tr"]
-        | Literal["r+", "+r", "rt+", "r+t", "+rt", "tr+", "t+r", "+tr"]
-        | Literal["w", "wt", "tw"]
-        | Literal["w+", "+w", "wt+", "w+t", "+wt", "tw+", "t+w", "+tw"]
-        | Literal["a", "at", "ta"]
-        | Literal["a+", "+a", "at+", "a+t", "+at", "ta+", "t+a", "+ta"]
-        | Literal["x", "xt", "tx"]
-        | Literal["x+", "+x", "xt+", "x+t", "+xt", "tx+", "t+x", "+tx"],
+    BufferedRandomMode = TypeAliasType(
+        "BufferedRandomMode",
+        Literal["+ab", "+ba", "a+b", "ab+", "b+a", "ba+"]
+        | Literal["+br", "+rb", "b+r", "br+", "r+b", "rb+"]
+        | Literal["+bw", "+wb", "b+w", "bw+", "w+b", "wb+"]
+        | Literal["+bx", "+xb", "b+x", "bx+", "x+b", "xb+"],
     )
-    OpenBinaryMode = TypeAliasType(
-        "OpenBinaryMode",
-        Literal["rb", "br", "rb+", "r+b", "+rb", "br+", "b+r", "+br"]
-        | Literal["wb", "bw", "wb+", "w+b", "+wb", "bw+", "b+w", "+bw"]
-        | Literal["ab", "ba", "ab+", "a+b", "+ab", "ba+", "b+a", "+ba"]
-        | Literal["xb", "bx", "xb+", "x+b", "+xb", "bx+", "b+x", "+bx"],
+    BufferedReaderMode = TypeAliasType(
+        "BufferedReaderMode",
+        Literal["br", "rb"],
+    )
+    BufferedWriterMode = TypeAliasType(
+        "BufferedWriterMode",
+        Literal["ab", "ba", "bw", "bx", "wb", "xb"],
+    )
+    TextIOWrapperMode = TypeAliasType(
+        "TextIOWrapperMode",
+        Literal["+a", "a+"]
+        | Literal["+at", "+ta", "a+t", "at+", "t+a", "ta+"]
+        | Literal["+r", "r+"]
+        | Literal["+rt", "+tr", "r+t", "rt+", "t+r", "tr+"]
+        | Literal["+tw", "+wt", "t+w", "tw+", "w+t", "wt+"]
+        | Literal["+tx", "+xt", "t+x", "tx+", "x+t", "xt+"]
+        | Literal["+w", "w+"]
+        | Literal["+x", "x+"]
+        | Literal["a"]
+        | Literal["at", "ta"]
+        | Literal["r"]
+        | Literal["rt", "tr"]
+        | Literal["tw", "wt"]
+        | Literal["tx", "xt"]
+        | Literal["w"]
+        | Literal["x"],
+    )
+    RawIOBaseMode = TypeAliasType(
+        "NoBufferingMode",
+        Literal["+ab", "+ba", "a+b", "ab+", "b+a", "ba+"]
+        | Literal["+br", "+rb", "b+r", "br+", "r+b", "rb+"]
+        | Literal["+bw", "+wb", "b+w", "bw+", "w+b", "wb+"]
+        | Literal["+bx", "+xb", "b+x", "bx+", "x+b", "xb+"]
+        | Literal["ab", "ba"]
+        | Literal["br", "rb"]
+        | Literal["bw", "wb"]
+        | Literal["bx", "xb"],
     )
 
 
@@ -51,7 +78,7 @@ if TYPE_CHECKING:
 @contextlib.contextmanager
 def open_arg(
     file: str | bytes | os.PathLike[str] | os.PathLike[bytes] | SupportsIndex,
-    mode: OpenTextMode = "r",
+    mode: TextIOWrapperMode = "r",
     buffering: SupportsIndex = -1,
     encoding: str | None = None,
     errors: str | None = None,
@@ -66,7 +93,7 @@ def open_arg(
 @contextlib.contextmanager
 def open_arg(
     file: str | bytes | os.PathLike[str] | os.PathLike[bytes] | SupportsIndex,
-    mode: OpenBinaryMode,
+    mode: BufferedRandomMode | BufferedReaderMode | BufferedWriterMode,
     buffering: SupportsIndex = -1,
     encoding: str | None = None,
     errors: str | None = None,
