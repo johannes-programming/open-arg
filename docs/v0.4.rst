@@ -1,0 +1,114 @@
+Overview
+--------
+
+This project allows to open CLI arguments that are files.
+
+Installation
+------------
+
+To install ``open-arg``, you can use ``pip``. Open your terminal and run:
+
+.. code-block:: shell
+
+    pip install open-arg
+
+Features
+--------
+
+``open_arg.open_arg(file: str | bytes | os.PathLike[str | bytes] | SupportsIndex, mode: str = "r", buffering: SupportsIndex = -1, encoding: str | None = None, errors: str | None = None, newline: str | None = None, closefd: bool = True, opener: Callable[[str, int], int] | None = None) -> AbstractContextManager[IO[str] | IO[bytes]]``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``open_arg`` works like this:
+
+.. code-block:: python
+
+    @contextlib.contextmanager
+    def open_arg(
+        file: str | bytes | PathLike[str | bytes] | SupportsIndex,
+        mode: str = "r",
+        buffering: SupportsIndex = -1,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+        closefd: bool = True,
+        opener: Callable[[str, int], int] | None = None,
+    ) -> Iterator[IO[str] | IO[bytes]]:
+        file_: int | str
+        if isinstance(file, SupportsIndex):
+            file_ = operator.index(file)
+        else:
+            file_ = os.fsdecode(file)
+        if file_ == "-":
+            ... # simulation here
+        else:
+            with open(
+                file=file_,
+                mode=mode,
+                buffering=buffering,
+                encoding=encoding,
+                errors=errors,
+                newline=newline,
+                closefd=closefd,
+                opener=opener,
+            ) as stream:
+                yield stream
+
+An invocation of the contextmanager with ``"-"``
+simulates opening an actual file, as far as naturally possible.
+
+Assumptions of the simulation:
+
+- The simulation assumes that there is an actual file under the path ``"-"``.
+- This actual file is compatible with the parameters given to ``open_arg``.
+- The actual file is, however, not available for conventional ``open``.
+- The caller has (before invoking the simulation) adequately connected the relevant resources (the current ``sys.stdin`` for reading, the current ``sys.stdout`` for writing, or both for reading and writing) externally (e.g. through pipes) to the file ``"-"``.
+- These stream resources in question are not used for anything else (including not for another simulation).
+- The caller has - more broadly - established compatible external circumstances.
+- The caller has set the other parameters in accordance with his preparations and with the actual file.
+- The parameters given to the contextmanager conform to the type annotations (which are identical to the type annotations of ``open``).
+
+The simulation does not seek evidence of the truth of its assumptions,
+but never conceals from the caller incompatibilities encountered during operations.
+
+Within the type annotations the simulation adopts the criteria for valid arguments
+from ``open`` and also adopts the reactions to invalid arguments from ``open``.
+(The only difference is, grace of the above code,
+that ``open_arg`` does not accept a ``file``
+that ``SupportsIndex`` with a broken ``__index__`` magic method.)
+
+Streams and lifetime
+""""""""""""""""""""
+
+Capture the applicable objects currently assigned to ``sys.stdin`` and/or
+``sys.stdout`` at context entry (including redirected or substituted streams),
+and retain them even if those assignments subsequently change.
+
+If both standard streams are invoked (e.g. ``"+" in mode``) but a feature (such as ``fileno``) can neither meaningfully be applied to both nor has reason to pick one of the two then ``io.UnsupportedOperation`` is raised.
+
+Testing
+-------
+
+This project can be tested though its file ``run_tests.py``.
+
+License
+-------
+
+This project is licensed under the MIT License.
+
+Links
+-----
+
+- Download: https://pypi.org/project/open-arg/#files
+- Index: https://pypi.org/project/open-arg/
+- Source: https://github.com/johannes-programming/open-arg/
+- Website: https://open-arg.johannes-programming.online/
+
+Impressum
+---------
+
+**Johannes Programming**
+
+- Name: Johannes
+- Email: johannes.programming@gmail.com
+- Homepage: https://www.johannes-programming.online/
+- Gravatar: https://www.johannes-programming.fyi/
