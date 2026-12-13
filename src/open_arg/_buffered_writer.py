@@ -12,6 +12,7 @@ import tempfile
 from typing import (
     IO,
     TYPE_CHECKING,
+    Any,
     Never,
     Self,
     SupportsIndex,
@@ -39,6 +40,7 @@ def _validate(
     closefd: bool,
 ) -> str:
     directory: str
+    probe: IO[Any]
     target: str
     # Validate with open() without accessing the captured stream.
     with tempfile.TemporaryDirectory() as directory:
@@ -107,8 +109,8 @@ class _Raw(io.RawIOBase):
         _unsupported("read")
 
     def write(self: Self, /, b: Buffer) -> int | None:
-        writer: TextIO | IO[bytes]
         write: abc.Callable[[Buffer], int | None]
+        writer: TextIO | IO[bytes]
         written: int | None
         writer = self._one("write")
         # A text-only writer used in binary mode must fail naturally.
@@ -177,7 +179,9 @@ def _buffered_writer(
     if writer is None:
         writer = stdout
     size = (
-        buffering if buffering > 1 or buffering == 0 else io.DEFAULT_BUFFER_SIZE
+        buffering
+        if buffering > 1 or buffering == 0
+        else io.DEFAULT_BUFFER_SIZE
     )
     raw = _Raw(writer, stdout, raw_mode)
     stream = raw if size == 0 else io.BufferedWriter(raw, size)
