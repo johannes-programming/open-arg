@@ -8,7 +8,6 @@ import contextlib
 import io
 import os
 import sys
-import tempfile
 from typing import (
     IO,
     TYPE_CHECKING,
@@ -29,29 +28,6 @@ if TYPE_CHECKING:
         "BufferedReaderMode",
         Literal["br", "rb"],
     )
-
-
-def _validate(
-    mode: str,
-    buffering: int,
-    encoding: str | None,
-    errors: str | None,
-    newline: str | None,
-    closefd: bool,
-) -> str:
-    directory: str
-    probe: IO[Any]
-    target: str
-    # Validate with open() without accessing the captured stream.
-    with tempfile.TemporaryDirectory() as directory:
-        target = os.path.join(directory, "-")
-        if "r" in mode:
-            with open(target, "wb"):
-                pass
-        with open(
-            target, mode, buffering, encoding, errors, newline, closefd
-        ) as probe:
-            return probe.mode
 
 
 def _unsupported(operation: str) -> Never:
@@ -178,6 +154,7 @@ def _buffered_reader(
     mode: BufferedReaderMode,
     newline: str | None,
 ) -> abc.Iterator[TextIO | IO[bytes]]:
+    probe: IO[Any]
     raw: _Raw
     raw_mode: str
     reader: TextIO | IO[bytes] | None
@@ -186,7 +163,10 @@ def _buffered_reader(
     stream: io.RawIOBase | io.BufferedIOBase
     # Capture stdin before validation and retain its ownership.
     stdin = sys.stdin
-    raw_mode = _validate(mode, buffering, encoding, errors, newline, closefd)
+    with open(
+        os.devnull, mode, buffering, encoding, errors, newline, closefd
+    ) as probe:
+        raw_mode = probe.mode
     reader = _binary_layer(stdin)
     if reader is None:
         reader = stdin
