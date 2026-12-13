@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import IO, Self, TypedDict
+from typing import IO, Protocol, Self, TypedDict
 from unittest.mock import patch
 
 from open_arg import open_arg
@@ -22,6 +22,12 @@ MODES = {
     "a+": (True, True),
     "x+": (True, True),
 }
+
+
+class _ExceptionContext(Protocol):
+    @property
+    def exception(self: Self, /) -> OSError:
+        """The exception captured by the context manager."""
 
 
 class _CloseKwargs(TypedDict, total=False):
@@ -49,7 +55,7 @@ class TestStandardStreamClosure(unittest.TestCase):
     def _assert_descriptor_state(
         self: Self, /, fd: int, should_close: bool
     ) -> None:
-        cm: unittest.case._AssertRaisesContext[OSError]
+        cm: _ExceptionContext
         if should_close:
             with self.assertRaises(OSError) as cm:
                 os.fstat(fd)

@@ -18,15 +18,33 @@ from typing import (
     SupportsIndex,
     TextIO,
     TypeVar,
-    cast,
     overload,
 )
 
 if TYPE_CHECKING:
     from collections import abc
+    from typing import Literal
 
-    from _typeshed import OpenBinaryMode, OpenTextMode
-    from typing_extensions import Buffer, Writer
+    from typing_extensions import Buffer, TypeAliasType, Writer
+
+    OpenTextMode = TypeAliasType(
+        "OpenTextMode",
+        Literal["r", "rt", "tr"]
+        | Literal["r+", "+r", "rt+", "r+t", "+rt", "tr+", "t+r", "+tr"]
+        | Literal["w", "wt", "tw"]
+        | Literal["w+", "+w", "wt+", "w+t", "+wt", "tw+", "t+w", "+tw"]
+        | Literal["a", "at", "ta"]
+        | Literal["a+", "+a", "at+", "a+t", "+at", "ta+", "t+a", "+ta"]
+        | Literal["x", "xt", "tx"]
+        | Literal["x+", "+x", "xt+", "x+t", "+xt", "tx+", "t+x", "+tx"],
+    )
+    OpenBinaryMode = TypeAliasType(
+        "OpenBinaryMode",
+        Literal["rb", "br", "rb+", "r+b", "+rb", "br+", "b+r", "+br"]
+        | Literal["wb", "bw", "wb+", "w+b", "+wb", "bw+", "b+w", "+bw"]
+        | Literal["ab", "ba", "ab+", "a+b", "+ab", "ba+", "b+a", "+ba"]
+        | Literal["xb", "bx", "xb+", "x+b", "+xb", "bx+", "b+x", "+bx"],
+    )
 
 
 @overload
@@ -126,38 +144,49 @@ def _validate(
     closefd: bool,
 ) -> tuple[bool, bool, bool, str, str | None, str | None]:
     binary: bool
+    directory: str
+    encoding_: str | None
+    errors_: str | None
     layer: IO[bytes]
     probe: TextIO | IO[bytes]
     raw: IO[bytes]
-    target: io.FileIO
-    # A private, empty, seekable file is solely an argument-validation target.
+    target: str
+    text: TextIO
+    # A private temporary directory isolates the argument-validation target.
     # No access to the assumed file '-' or to its external connections occurs.
-    # The internal opener also permits validation of exclusive-creation mode.
-    with tempfile.TemporaryFile(mode="w+b", buffering=0) as target:
+    with tempfile.TemporaryDirectory() as directory:
+        target = os.path.join(directory, "-")
+        if "r" in mode:
+            with open(target, "wb"):
+                pass
         with open(
-            "-",
+            target,
             mode,
             buffering,
             encoding,
             errors,
             newline,
             closefd,
-            opener=lambda path, flags: os.dup(target.fileno()),
         ) as probe:
             binary = "b" in mode
-            layer = (
-                cast("IO[bytes]", probe)
-                if binary
-                else cast("TextIO", probe).buffer
-            )
+            # The validated mode determines the result type of open().
+            if binary:
+                layer = probe  # type: ignore[assignment]
+                encoding_ = None
+                errors_ = None
+            else:
+                text = probe  # type: ignore[assignment]
+                layer = text.buffer
+                encoding_ = text.encoding
+                errors_ = text.errors
             raw = layer if isinstance(layer, io.RawIOBase) else layer.raw  # type: ignore[attr-defined]
             return (
                 probe.readable(),
                 probe.writable(),
                 binary,
                 raw.mode,
-                None if binary else cast("TextIO", probe).encoding,
-                None if binary else cast("TextIO", probe).errors,
+                encoding_,
+                errors_,
             )
 
 
@@ -240,38 +269,34 @@ class _Raw(io.RawIOBase):
         return len(endpoints) == 1 and endpoints[0].seekable()
 
     def readinto(self: Self, /, b: Buffer) -> int | None:
-        data: str | bytes | None
+        data: bytes | None
         readinto: abc.Callable[[memoryview], int | None] | None
         view: memoryview
         self._check()
         if self._reader is None:
             _unsupported("read")
         view = memoryview(b).cast("B")
-        readinto = cast(
-            "abc.Callable[[memoryview], int | None] | None",
-            getattr(self._reader, "readinto1", None),
-        )
+        readinto = getattr(self._reader, "readinto1", None)
         if readinto is None:
-            readinto = cast(
-                "abc.Callable[[memoryview], int | None] | None",
-                getattr(self._reader, "readinto", None),
-            )
+            readinto = getattr(self._reader, "readinto", None)
         if readinto is not None:
-            return readinto(view)
-        data = self._reader.read(len(view))
+            return readinto(view)  # type: ignore[no-any-return]
+        # A text-only reader used in binary mode must fail naturally.
+        data = self._reader.read(len(view))  # type: ignore[assignment]
         if data is None:
             return None
-        view[: len(data)] = cast("bytes", data)
+        view[: len(data)] = data
         return len(data)
 
     def write(self: Self, /, b: Buffer) -> int | None:
+        write: abc.Callable[[Buffer], int | None]
         written: int | None
         self._check()
         if self._writer is None:
             _unsupported("write")
-        written = cast(
-            "abc.Callable[[Buffer], int | None]", self._writer.write
-        )(b)
+        # A text-only writer used in binary mode must fail naturally.
+        write = self._writer.write  # type: ignore[assignment]
+        written = write(b)
         # The outer layer controls buffering. Do not leave its flushed
         # bytes stranded in an already-buffered captured output stream.
         self._writer.flush()
@@ -585,7 +610,7 @@ def _simulate(
                     or (buffering_ < 0 and writer.isatty()),
                 )
                 construction.callback(w.close)
-            stream = cast("TextIO", _TextView(r, w, mode))
+            stream = _TextView(r, w, mode)  # type: ignore[assignment]
             construction.pop_all()
         with stream:
             yield stream
@@ -601,7 +626,7 @@ def _simulate(
         )
         construction.callback(buffer.close)
         if binary:
-            stream = cast("IO[bytes]", buffer)
+            stream = buffer  # type: ignore[assignment]
         else:
             stream = io.TextIOWrapper(  # type: ignore[type-var]
                 buffer,

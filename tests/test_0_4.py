@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any, Self, TypedDict
+from typing import IO, TYPE_CHECKING, Protocol, Self, TypedDict
 from unittest.mock import patch
 
 from open_arg import open_arg
@@ -17,6 +17,12 @@ from open_arg import open_arg
 if TYPE_CHECKING:
     from collections import abc
     from contextlib import AbstractContextManager
+
+
+class _ExceptionContext(Protocol):
+    @property
+    def exception(self: Self, /) -> Exception:
+        """The exception captured by the context manager."""
 
 
 class _OpenKwargs(TypedDict, total=False):
@@ -88,13 +94,13 @@ class OpenArgTests(unittest.TestCase):
     def _check_ordinary_path_type(
         self: Self, /, path: str | bytes | Path | BytePath
     ) -> None:
-        stream: IO[Any]
+        stream: IO[str]
         with open_arg(path, encoding="utf-8") as stream:
             self.assertEqual(stream.read(), "abc\ndef\n")
         self.assertTrue(stream.closed)
 
     def test_ordinary_text_parameters(self: Self, /) -> None:
-        stream: IO[Any]
+        stream: IO[str]
         with open_arg(
             self.path, "w", encoding="utf-8", newline="\r\n"
         ) as stream:
@@ -104,20 +110,20 @@ class OpenArgTests(unittest.TestCase):
             self.assertEqual(stream.read(), "é\r\n")
 
     def test_ordinary_encoding_errors(self: Self, /) -> None:
-        stream: IO[Any]
+        stream: IO[str]
         self.path.write_bytes(b"a\xffb")
         with open_arg(self.path, encoding="ascii", errors="replace") as stream:
             self.assertEqual(stream.read(), "a\ufffdb")
 
     def test_ordinary_binary_and_buffering(self: Self, /) -> None:
-        stream: IO[Any]
+        stream: IO[bytes]
         with open_arg(self.path, "wb", buffering=0) as stream:
             self.assertEqual(stream.write(b"\x00\xff"), 2)
         with open_arg(self.path, "rb", buffering=Index(0)) as stream:
             self.assertEqual(stream.read(), b"\x00\xff")
 
     def test_ordinary_append_and_exclusive_creation(self: Self, /) -> None:
-        stream: IO[Any]
+        stream: IO[bytes]
         with open_arg(self.path, "ab") as stream:
             stream.write(b"ghi")
         self.assertEqual(self.path.read_bytes(), b"abc\ndef\nghi")
@@ -130,7 +136,7 @@ class OpenArgTests(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), b"new")
 
     def test_ordinary_update(self: Self, /) -> None:
-        stream: IO[Any]
+        stream: IO[bytes]
         with open_arg(self.path, "r+b") as stream:
             self.assertEqual(stream.read(3), b"abc")
             stream.seek(0)
@@ -152,7 +158,7 @@ class OpenArgTests(unittest.TestCase):
         self: Self, /, wrap: type[int] | type[Index]
     ) -> None:
         fd: int
-        stream: IO[Any]
+        stream: IO[bytes]
         fd = os.open(self.path, os.O_RDONLY)
         try:
             with open_arg(wrap(fd), "rb", closefd=False) as stream:
@@ -165,7 +171,7 @@ class OpenArgTests(unittest.TestCase):
 
     def test_descriptor_closefd_true(self: Self, /) -> None:
         fd: int
-        stream: IO[Any]
+        stream: IO[bytes]
         fd = os.open(self.path, os.O_RDONLY)
         try:
             with open_arg(fd, "rb", closefd=True) as stream:
@@ -178,7 +184,7 @@ class OpenArgTests(unittest.TestCase):
 
     def test_custom_opener(self: Self, /) -> None:
         calls: list[tuple[str, int]]
-        stream: IO[Any]
+        stream: IO[bytes]
         calls = []
 
         def opener(path: str, flags: int) -> int:
@@ -194,7 +200,7 @@ class OpenArgTests(unittest.TestCase):
     def test_ordinary_context_propagates_exception_and_closes(
         self: Self, /
     ) -> None:
-        stream: IO[Any]
+        stream: IO[str]
 
         class Sentinel(Exception):
             pass
@@ -207,7 +213,7 @@ class OpenArgTests(unittest.TestCase):
     def test_dash_path_types_text_read(self: Self, /) -> None:
         path: str | bytes | Path | BytePath
         source: IO[str]
-        stream: IO[Any]
+        stream: IO[str]
         for path in ("-", b"-", Path("-"), BytePath(b"-")):
             with (
                 self.subTest(path=path),
@@ -221,7 +227,7 @@ class OpenArgTests(unittest.TestCase):
 
     def test_dash_text_write(self: Self, /) -> None:
         sink: IO[str]
-        stream: IO[Any]
+        stream: IO[str]
         with (
             open(self.path, "w", encoding="utf-8", newline="\n") as sink,
             patch.object(sys, "stdout", sink),
@@ -236,7 +242,7 @@ class OpenArgTests(unittest.TestCase):
     def test_dash_binary_read(self: Self, /) -> None:
         data: bytes
         source: IO[str]
-        stream: IO[Any]
+        stream: IO[bytes]
         data = b"\x00\xff\r\n"
         self.path.write_bytes(data)
         with (
@@ -249,7 +255,7 @@ class OpenArgTests(unittest.TestCase):
     def test_dash_binary_write(self: Self, /) -> None:
         data: bytes
         sink: IO[str]
-        stream: IO[Any]
+        stream: IO[bytes]
         data = b"\x00\xff\r\n"
         with (
             open(self.path, "w", encoding="utf-8") as sink,
@@ -263,7 +269,7 @@ class OpenArgTests(unittest.TestCase):
     def test_dash_text_newline_and_encoding(self: Self, /) -> None:
         data: bytes
         source: IO[str]
-        stream: IO[Any]
+        stream: IO[str]
         data = "é\r\n".encode()
         self.path.write_bytes(data)
         with (
@@ -275,7 +281,7 @@ class OpenArgTests(unittest.TestCase):
 
     def test_dash_decoding_error_is_not_concealed(self: Self, /) -> None:
         source: IO[str]
-        stream: IO[Any]
+        stream: IO[str]
         self.path.write_bytes(b"a\xffb")
         with (
             open(self.path, encoding="ascii", errors="strict") as source,
@@ -290,7 +296,7 @@ class OpenArgTests(unittest.TestCase):
     def test_dash_unsupported_direction(self: Self, /) -> None:
         sink: IO[str]
         source: IO[str]
-        stream: IO[Any]
+        stream: IO[str]
         with (
             open(self.path, encoding="utf-8") as source,
             patch.object(sys, "stdin", source),
@@ -308,9 +314,9 @@ class OpenArgTests(unittest.TestCase):
 
     def test_dash_input_captured_at_entry(self: Self, /) -> None:
         captured: io.StringIO
-        manager: AbstractContextManager[IO[str] | IO[bytes]]
+        manager: AbstractContextManager[IO[str]]
         other: io.StringIO
-        stream: IO[Any]
+        stream: IO[str]
         # Construct the context before replacing stdin; replace it again inside.
         manager = open_arg("-", "r")
         with (
@@ -327,7 +333,7 @@ class OpenArgTests(unittest.TestCase):
         manager: AbstractContextManager[IO[str]]
         other: IO[str]
         other_path: Path
-        stream: IO[Any]
+        stream: IO[str]
         manager = open_arg("-", "w", encoding="utf-8")
         other_path = self.path.with_name("other.txt")
         with (
@@ -345,7 +351,7 @@ class OpenArgTests(unittest.TestCase):
     def test_dash_duplex_fileno_is_ambiguous(self: Self, /) -> None:
         sink: IO[str]
         source: IO[str]
-        stream: IO[Any]
+        stream: IO[str]
         with self.standard_streams() as (source, sink):
             self.assertNotEqual(source.fileno(), sink.fileno())
             with open_arg("-", "r+", encoding="utf-8") as stream:
@@ -359,7 +365,7 @@ class OpenArgTests(unittest.TestCase):
         io_wb: io.FileIO
         sink: IO[str]
         source: IO[str]
-        stream: IO[Any]
+        stream: IO[bytes]
         # Share an OS file offset using dup; avoid read-ahead and write buffering.
         fd = os.open(self.path, os.O_RDWR)
         try:
@@ -376,7 +382,7 @@ class OpenArgTests(unittest.TestCase):
         finally:
             os.close(fd)
 
-    def _check_duplex_capture(self: Self, /, stream: IO[Any]) -> None:
+    def _check_duplex_capture(self: Self, /, stream: IO[bytes]) -> None:
         other_in: io.StringIO
         other_out: io.StringIO
         with (
@@ -436,9 +442,9 @@ class OpenArgTests(unittest.TestCase):
                 self._check_invalid_arguments(kwargs)
 
     def _check_invalid_arguments(self: Self, /, kwargs: _OpenKwargs) -> None:
-        dash_error: unittest.case._AssertRaisesContext[Exception]
+        dash_error: _ExceptionContext
         expected_type: type[Exception]
-        ordinary_error: unittest.case._AssertRaisesContext[Exception]
+        ordinary_error: _ExceptionContext
         try:
             with open(self.path, **kwargs):
                 pass
