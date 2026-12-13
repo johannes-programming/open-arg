@@ -287,7 +287,7 @@ def _buffered_random(
     closefd: bool,
     encoding: str | None,
     errors: str | None,
-    mode: BufferedRandomMode = "r",
+    mode: BufferedRandomMode,
     newline: str | None,
 ) -> abc.Iterator[TextIO | IO[bytes]]:
     raw_mode: str
