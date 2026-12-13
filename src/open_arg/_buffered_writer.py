@@ -13,7 +13,6 @@ from typing import (
     IO,
     TYPE_CHECKING,
     Any,
-    Never,
     Self,
     SupportsIndex,
     TextIO,
@@ -29,40 +28,6 @@ if TYPE_CHECKING:
         "BufferedWriterMode",
         Literal["ab", "ba", "bw", "bx", "wb", "xb"],
     )
-
-
-def _validate(
-    mode: str,
-    buffering: int,
-    encoding: str | None,
-    errors: str | None,
-    newline: str | None,
-    closefd: bool,
-) -> str:
-    directory: str
-    probe: IO[Any]
-    target: str
-    # Validate with open() without accessing the captured stream.
-    with tempfile.TemporaryDirectory() as directory:
-        target = os.path.join(directory, "-")
-        with open(
-            target, mode, buffering, encoding, errors, newline, closefd
-        ) as probe:
-            return probe.mode
-
-
-def _unsupported(operation: str) -> Never:
-    raise io.UnsupportedOperation(operation)
-
-
-def _binary_layer(
-    stream: TextIO | IO[bytes] | None,
-) -> IO[bytes] | None:
-    if stream is None:
-        return None
-    if isinstance(stream, (io.RawIOBase, io.BufferedIOBase)):
-        return stream
-    return getattr(stream, "buffer", None)
 
 
 class _Raw(io.RawIOBase):
@@ -89,7 +54,7 @@ class _Raw(io.RawIOBase):
     def _one(self: Self, /, operation: str) -> TextIO | IO[bytes]:
         self._check()
         if self._writer is None:
-            _unsupported(operation)
+            raise io.UnsupportedOperation(operation)
         return self._writer
 
     def readable(self: Self, /) -> bool:
@@ -106,7 +71,7 @@ class _Raw(io.RawIOBase):
 
     def readinto(self: Self, /, b: Buffer) -> int | None:
         self._check()
-        _unsupported("read")
+        raise io.UnsupportedOperation("read")
 
     def write(self: Self, /, b: Buffer) -> int | None:
         write: abc.Callable[[Buffer], int | None]
@@ -166,18 +131,30 @@ def _buffered_writer(
     mode: BufferedWriterMode,
     newline: str | None,
 ) -> abc.Iterator[TextIO | IO[bytes]]:
+    directory: str
+    probe: IO[Any]
     raw: _Raw
     raw_mode: str
     size: int
     stdout: TextIO
     stream: io.RawIOBase | io.BufferedWriter
+    target: str
     writer: TextIO | IO[bytes] | None
     # Capture stdout before validation and retain its ownership.
     stdout = sys.stdout
-    raw_mode = _validate(mode, buffering, encoding, errors, newline, closefd)
-    writer = _binary_layer(stdout)
-    if writer is None:
+    # Validate with open() without accessing the captured stream.
+    with tempfile.TemporaryDirectory() as directory:
+        target = os.path.join(directory, "-")
+        with open(
+            target, mode, buffering, encoding, errors, newline, closefd
+        ) as probe:
+            raw_mode = probe.mode
+    if isinstance(stdout, (io.RawIOBase, io.BufferedIOBase)):
         writer = stdout
+    else:
+        writer = getattr(stdout, "buffer", None)
+        if writer is None:
+            writer = stdout
     size = (
         buffering
         if buffering > 1 or buffering == 0
