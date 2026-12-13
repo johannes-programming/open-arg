@@ -26,16 +26,43 @@ if TYPE_CHECKING:
 
     from typing_extensions import Buffer, TypeAliasType
 
-    RawIOBaseMode = TypeAliasType(
-        "RawIOBaseMode",
-        Literal["+ab", "+ba", "a+b", "ab+", "b+a", "ba+"]
+    # RawIOBaseMode = TypeAliasType(
+    #    "RawIOBaseMode",
+    #    Literal["+ab", "+ba", "a+b", "ab+", "b+a", "ba+"]
+    #    | Literal["+br", "+rb", "b+r", "br+", "r+b", "rb+"]
+    #    | Literal["+bw", "+wb", "b+w", "bw+", "w+b", "wb+"]
+    #    | Literal["+bx", "+xb", "b+x", "bx+", "x+b", "xb+"]
+    #    | Literal["ab", "ba"]
+    #    | Literal["br", "rb"]
+    #    | Literal["bw", "wb"]
+    #    | Literal["bx", "xb"],
+    # )
+    Mode = TypeAliasType(
+        "Mode",
+        Literal["+a", "a+"]
+        | Literal["+ab", "+ba", "a+b", "ab+", "b+a", "ba+"]
+        | Literal["+at", "+ta", "a+t", "at+", "t+a", "ta+"]
         | Literal["+br", "+rb", "b+r", "br+", "r+b", "rb+"]
         | Literal["+bw", "+wb", "b+w", "bw+", "w+b", "wb+"]
         | Literal["+bx", "+xb", "b+x", "bx+", "x+b", "xb+"]
+        | Literal["+r", "r+"]
+        | Literal["+rt", "+tr", "r+t", "rt+", "t+r", "tr+"]
+        | Literal["+tw", "+wt", "t+w", "tw+", "w+t", "wt+"]
+        | Literal["+tx", "+xt", "t+x", "tx+", "x+t", "xt+"]
+        | Literal["+w", "w+"]
+        | Literal["+x", "x+"]
+        | Literal["a"]
         | Literal["ab", "ba"]
+        | Literal["at", "ta"]
         | Literal["br", "rb"]
         | Literal["bw", "wb"]
-        | Literal["bx", "xb"],
+        | Literal["bx", "xb"]
+        | Literal["r"]
+        | Literal["rt", "tr"]
+        | Literal["tw", "wt"]
+        | Literal["tx", "xt"]
+        | Literal["w"]
+        | Literal["x"],
     )
 
 
@@ -224,7 +251,7 @@ def _raw_i_o_base(
     closefd: bool,
     encoding: str | None,
     errors: str | None,
-    mode: RawIOBaseMode,
+    mode: Mode,
     newline: str | None,
 ) -> abc.Iterator[TextIO | IO[bytes]]:
     raw_mode: str
@@ -252,4 +279,4 @@ def _raw_i_o_base(
     with _Raw(
         reader, writer, _unique(reader_owner, writer_owner), raw_mode
     ) as stream:
-        yield stream  # type: ignore[misc]
+        yield stream
