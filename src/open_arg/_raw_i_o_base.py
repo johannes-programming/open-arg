@@ -1,8 +1,8 @@
-"""Context-managed open() with '-' denoting the captured standard streams."""
+"""..."""
 
 from __future__ import annotations
 
-__all__: list[str] = ["_raw_i_o_base_mode"]
+__all__: list[str] = ["_raw_i_o_base"]
 
 import contextlib
 import io

@@ -18,7 +18,7 @@ from typing import (
 from ._buffered_random import _buffered_random
 from ._buffered_reader import _buffered_reader
 from ._buffered_writer import _buffered_writer
-from ._raw_i_o_base_mode import _raw_i_o_base_mode
+from ._raw_i_o_base import _raw_i_o_base
 from ._text_i_o_wrapper import _text_i_o_wrapper
 
 if TYPE_CHECKING:
@@ -123,7 +123,7 @@ def open_arg(
             opener=opener,
         )
     elif buffering_ == 0:
-        cm = _raw_i_o_base_mode(
+        cm = _raw_i_o_base(
             encoding=encoding,
             errors=errors,
             mode=mode,

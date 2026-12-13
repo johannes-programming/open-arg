@@ -1,4 +1,4 @@
-"""Context-managed open() with '-' denoting the captured standard streams."""
+"""..."""
 
 from __future__ import annotations
 
