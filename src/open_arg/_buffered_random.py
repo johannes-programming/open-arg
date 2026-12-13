@@ -12,6 +12,7 @@ import tempfile
 from typing import (
     IO,
     TYPE_CHECKING,
+    Any,
     Never,
     Self,
     SupportsIndex,
@@ -42,6 +43,10 @@ def _validate(
     newline: str | None,
     closefd: bool,
 ) -> tuple[bool, bool, str]:
+    directory: str
+    probe: IO[Any]
+    raw: IO[Any]
+    target: str
     # Validate without accessing the captured standard streams.
     with tempfile.TemporaryDirectory() as directory:
         target = os.path.join(directory, "-")
@@ -63,7 +68,9 @@ _T = TypeVar("_T")
 def _unique(
     *objects: _T | None,
 ) -> list[_T]:
-    result: list[_T] = []
+    obj: _T | None
+    result: list[_T]
+    result = []
     for obj in objects:
         if obj is not None and not any(obj is x for x in result):
             result.append(obj)
@@ -112,6 +119,7 @@ class _Raw(io.RawIOBase):
             raise ValueError("I/O operation on closed file")
 
     def _one(self: Self, /, operation: str) -> TextIO | IO[bytes]:
+        endpoints: list[TextIO | IO[bytes]]
         self._check()
         endpoints = _unique(self._reader, self._writer)
         if len(endpoints) != 1:
@@ -127,11 +135,15 @@ class _Raw(io.RawIOBase):
         return self._writer is not None
 
     def seekable(self: Self, /) -> bool:
+        endpoints: list[TextIO | IO[bytes]]
         self._check()
         endpoints = _unique(self._reader, self._writer)
         return len(endpoints) == 1 and endpoints[0].seekable()
 
     def readinto(self: Self, /, b: Buffer) -> int | None:
+        data: bytes | None
+        readinto: abc.Callable[[memoryview], int | None] | None
+        view: memoryview
         self._check()
         if self._reader is None:
             _unsupported("read")
@@ -140,7 +152,7 @@ class _Raw(io.RawIOBase):
         if readinto is None:
             readinto = getattr(self._reader, "readinto", None)
         if readinto is not None:
-            return readinto(view)  # type: ignore[no-any-return]
+            return readinto(view)
         # A text-only reader used in binary mode must fail naturally.
         data = self._reader.read(len(view))  # type: ignore[assignment]
         if data is None:
@@ -149,11 +161,12 @@ class _Raw(io.RawIOBase):
         return len(data)
 
     def write(self: Self, /, b: Buffer) -> int | None:
+        write: abc.Callable[[Buffer], int | None]
+        written: int | None
         self._check()
         if self._writer is None:
             _unsupported("write")
         # A text-only writer used in binary mode must fail naturally.
-        write: abc.Callable[[Buffer], int | None]
         write = self._writer.write  # type: ignore[assignment]
         written = write(b)
         # The outer layer controls buffering. Do not leave its flushed
@@ -182,17 +195,22 @@ class _Raw(io.RawIOBase):
         return self._writer.truncate(size)  # type: ignore[arg-type]
 
     def isatty(self: Self, /) -> bool:
+        endpoints: list[TextIO | IO[bytes]]
         self._check()
         endpoints = _unique(self._reader, self._writer)
         return all([s.isatty() for s in endpoints])
 
     def flush(self: Self, /) -> None:
+        endpoints: list[TextIO | IO[bytes]]
+        stream: TextIO | IO[bytes]
         self._check()
         endpoints = _unique(self._reader, self._writer)
         for stream in endpoints:
             stream.flush()
 
     def close(self: Self, /) -> None:
+        owner: TextIO | IO[bytes]
+        stack: contextlib.ExitStack
         if self.closed:
             return
         with contextlib.ExitStack() as stack:
@@ -241,6 +259,9 @@ def _buffered(
     size: int,
     raw_mode: str,
 ) -> io.RawIOBase | io.BufferedIOBase:
+    r: _Raw
+    raw: _Raw
+    w: _Raw
     if reader is not None and writer is not None and reader is not writer:
         if size == 0:
             return _Raw(
@@ -269,6 +290,17 @@ def _buffered_random(
     mode: BufferedRandomMode = "r",
     newline: str | None,
 ) -> abc.Iterator[TextIO | IO[bytes]]:
+    raw_mode: str
+    reader: TextIO | IO[bytes] | None
+    reader_owner: TextIO | None
+    reading: bool
+    size: int
+    stdin: TextIO
+    stdout: TextIO
+    stream: io.RawIOBase | io.BufferedIOBase
+    writer: TextIO | IO[bytes] | None
+    writer_owner: TextIO | None
+    writing: bool
     # Capture before validation and retain these exact owners until closing.
     stdin, stdout = sys.stdin, sys.stdout
     reading, writing, raw_mode = _validate(
