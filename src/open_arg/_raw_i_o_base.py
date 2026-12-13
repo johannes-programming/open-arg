@@ -12,6 +12,7 @@ import tempfile
 from typing import (
     IO,
     TYPE_CHECKING,
+    Any,
     Never,
     Self,
     SupportsIndex,
@@ -46,6 +47,7 @@ def _validate(
     closefd: bool,
 ) -> tuple[bool, bool, str]:
     directory: str
+    probe: IO[Any]
     target: str
     # Validate with open() without accessing the captured streams.
     with tempfile.TemporaryDirectory() as directory:
@@ -231,6 +233,7 @@ def _raw_i_o_base(
     reading: bool
     stdin: TextIO
     stdout: TextIO
+    stream: Any
     writer: TextIO | IO[bytes] | None
     writer_owner: TextIO | None
     writing: bool
