@@ -12,12 +12,12 @@ import tempfile
 from typing import (
     IO,
     TYPE_CHECKING,
+    Any,
     Never,
     Self,
     SupportsIndex,
     TextIO,
     TypeVar,
-    Any,
 )
 
 if TYPE_CHECKING:
