@@ -17,7 +17,6 @@ from typing import (
     Self,
     SupportsIndex,
     TextIO,
-    TypeVar,
 )
 
 if TYPE_CHECKING:
@@ -55,21 +54,6 @@ def _validate(
             return probe.mode
 
 
-_T = TypeVar("_T")
-
-
-def _unique(
-    *objects: _T | None,
-) -> list[_T]:
-    obj: _T | None
-    result: list[_T]
-    result = []
-    for obj in objects:
-        if obj is not None and not any(obj is x for x in result):
-            result.append(obj)
-    return result
-
-
 def _unsupported(operation: str) -> Never:
     raise io.UnsupportedOperation(operation)
 
@@ -85,11 +69,7 @@ def _binary_layer(
 
 
 class _Raw(io.RawIOBase):
-    """Raw interface over the applicable captured byte streams.
-
-    Owners are the original captured objects, not just their byte layers.
-    Distinct endpoints have no single exposed descriptor or position.
-    """
+    """Raw interface over the captured input stream's byte layer."""
 
     name = "-"
 
@@ -97,14 +77,12 @@ class _Raw(io.RawIOBase):
         self: Self,
         /,
         reader: TextIO | IO[bytes] | None,
-        writer: TextIO | IO[bytes] | None,
-        owners: list[TextIO | IO[bytes]],
+        owner: TextIO | IO[bytes] | None,
         mode: str,
     ) -> None:
         super().__init__()
         self._reader = reader
-        self._writer = writer
-        self._owners = owners
+        self._owner = owner
         self.mode = mode
 
     def _check(self: Self, /) -> None:
@@ -112,12 +90,10 @@ class _Raw(io.RawIOBase):
             raise ValueError("I/O operation on closed file")
 
     def _one(self: Self, /, operation: str) -> TextIO | IO[bytes]:
-        endpoints: list[TextIO | IO[bytes]]
         self._check()
-        endpoints = _unique(self._reader, self._writer)
-        if len(endpoints) != 1:
+        if self._reader is None:
             _unsupported(operation)
-        return endpoints[0]
+        return self._reader
 
     def readable(self: Self, /) -> bool:
         self._check()
@@ -125,13 +101,11 @@ class _Raw(io.RawIOBase):
 
     def writable(self: Self, /) -> bool:
         self._check()
-        return self._writer is not None
+        return False
 
     def seekable(self: Self, /) -> bool:
-        endpoints: list[TextIO | IO[bytes]]
         self._check()
-        endpoints = _unique(self._reader, self._writer)
-        return len(endpoints) == 1 and endpoints[0].seekable()
+        return self._reader is not None and self._reader.seekable()
 
     def readinto(self: Self, /, b: Buffer) -> int | None:
         data: bytes | None
@@ -154,18 +128,8 @@ class _Raw(io.RawIOBase):
         return len(data)
 
     def write(self: Self, /, b: Buffer) -> int | None:
-        write: abc.Callable[[Buffer], int | None]
-        written: int | None
         self._check()
-        if self._writer is None:
-            _unsupported("write")
-        # A text-only writer used in binary mode must fail naturally.
-        write = self._writer.write  # type: ignore[assignment]
-        written = write(b)
-        # The outer layer controls buffering. Do not leave its flushed
-        # bytes stranded in an already-buffered captured output stream.
-        self._writer.flush()
-        return written
+        _unsupported("write")
 
     def fileno(self: Self, /) -> int:
         return self._one("fileno").fileno()
@@ -183,32 +147,24 @@ class _Raw(io.RawIOBase):
 
     def truncate(self: Self, /, size: SupportsIndex | None = None) -> int:
         self._check()
-        if self._writer is None:
-            _unsupported("truncate")
-        return self._writer.truncate(size)  # type: ignore[arg-type]
+        _unsupported("truncate")
 
     def isatty(self: Self, /) -> bool:
-        endpoints: list[TextIO | IO[bytes]]
         self._check()
-        endpoints = _unique(self._reader, self._writer)
-        return all([s.isatty() for s in endpoints])
+        return self._reader is None or bool(self._reader.isatty())
 
     def flush(self: Self, /) -> None:
-        endpoints: list[TextIO | IO[bytes]]
-        stream: TextIO | IO[bytes]
         self._check()
-        endpoints = _unique(self._reader, self._writer)
-        for stream in endpoints:
-            stream.flush()
+        if self._reader is not None:
+            self._reader.flush()
 
     def close(self: Self, /) -> None:
-        owner: TextIO | IO[bytes]
         stack: contextlib.ExitStack
         if self.closed:
             return
         with contextlib.ExitStack() as stack:
-            for owner in self._owners:
-                stack.callback(owner.close)
+            if self._owner is not None:
+                stack.callback(self._owner.close)
             super().close()
 
 
@@ -239,7 +195,7 @@ def _buffered_reader(
         if buffering > 1 or buffering == 0
         else io.DEFAULT_BUFFER_SIZE
     )
-    raw = _Raw(reader, None, _unique(stdin), raw_mode)
+    raw = _Raw(reader, stdin, raw_mode)
     if size == 0:
         stream = raw
     elif reader is not None:
