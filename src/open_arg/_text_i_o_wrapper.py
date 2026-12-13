@@ -13,6 +13,7 @@ from typing import (
     IO,
     TYPE_CHECKING,
     Any,
+    Generic,
     Never,
     Self,
     SupportsIndex,
@@ -107,37 +108,37 @@ def _binary_layer(
     return getattr(stream, "buffer", None)
 
 
-class _Raw(io.RawIOBase):
-    """Raw interface over the applicable captured byte streams.
+_Stream = TypeVar("_Stream", bound=TextIO | IO[bytes])
 
-    Owners are the original captured objects, not just their byte layers.
-    Distinct endpoints have no single exposed descriptor or position.
-    """
+
+class _View(io.IOBase, Generic[_Stream]):
+    """Common operations on the applicable captured streams."""
 
     name = "-"
 
     def __init__(
         self: Self,
         /,
-        reader: TextIO | IO[bytes] | None,
-        writer: TextIO | IO[bytes] | None,
-        owners: list[TextIO | IO[bytes]],
+        reader: _Stream | None,
+        writer: _Stream | None,
         mode: str,
     ) -> None:
         super().__init__()
         self._reader = reader
         self._writer = writer
-        self._owners = owners
         self.mode = mode
 
     def _check(self: Self, /) -> None:
         if self.closed:
             raise ValueError("I/O operation on closed file")
 
-    def _one(self: Self, /, operation: str) -> TextIO | IO[bytes]:
-        endpoints: list[TextIO | IO[bytes]]
+    def _endpoints(self: Self, /) -> list[_Stream]:
         self._check()
-        endpoints = _unique(self._reader, self._writer)
+        return _unique(self._reader, self._writer)
+
+    def _one(self: Self, /, operation: str) -> _Stream:
+        endpoints: list[_Stream]
+        endpoints = self._endpoints()
         if len(endpoints) != 1:
             _unsupported(operation)
         return endpoints[0]
@@ -151,10 +152,50 @@ class _Raw(io.RawIOBase):
         return self._writer is not None
 
     def seekable(self: Self, /) -> bool:
-        endpoints: list[TextIO | IO[bytes]]
-        self._check()
-        endpoints = _unique(self._reader, self._writer)
+        endpoints: list[_Stream]
+        endpoints = self._endpoints()
         return len(endpoints) == 1 and endpoints[0].seekable()
+
+    def fileno(self: Self, /) -> int:
+        return self._one("fileno").fileno()
+
+    def tell(self: Self, /) -> int:
+        return self._one("tell").tell()
+
+    def seek(
+        self: Self,
+        /,
+        offset: SupportsIndex,
+        whence: int = io.SEEK_SET,
+    ) -> int:
+        return self._one("seek").seek(offset, whence)  # type: ignore[arg-type]
+
+    def isatty(self: Self, /) -> bool:
+        return all([s.isatty() for s in self._endpoints()])
+
+    def flush(self: Self, /) -> None:
+        stream: _Stream
+        for stream in self._endpoints():
+            stream.flush()
+
+
+class _Raw(_View[TextIO | IO[bytes]], io.RawIOBase):
+    """Raw interface over the applicable captured byte streams.
+
+    Owners are the original captured objects, not just their byte layers.
+    Distinct endpoints have no single exposed descriptor or position.
+    """
+
+    def __init__(
+        self: Self,
+        /,
+        reader: TextIO | IO[bytes] | None,
+        writer: TextIO | IO[bytes] | None,
+        owners: list[TextIO | IO[bytes]],
+        mode: str,
+    ) -> None:
+        super().__init__(reader, writer, mode)
+        self._owners = owners
 
     def readinto(self: Self, /, b: Buffer) -> int | None:
         data: bytes | None
@@ -188,35 +229,11 @@ class _Raw(io.RawIOBase):
         self._writer.flush()
         return written
 
-    def fileno(self: Self, /) -> int:
-        return self._one("fileno").fileno()
-
-    def tell(self: Self, /) -> int:
-        return self._one("tell").tell()
-
-    def seek(
-        self: Self,
-        /,
-        offset: SupportsIndex,
-        whence: int = io.SEEK_SET,
-    ) -> int:
-        return self._one("seek").seek(offset, whence)  # type: ignore[arg-type]
-
     def truncate(self: Self, /, size: SupportsIndex | None = None) -> int:
         self._check()
         if self._writer is None:
             _unsupported("truncate")
         return self._writer.truncate(size)  # type: ignore[arg-type]
-
-    def isatty(self: Self, /) -> bool:
-        self._check()
-        return all([s.isatty() for s in _unique(self._reader, self._writer)])
-
-    def flush(self: Self, /) -> None:
-        stream: TextIO | IO[bytes]
-        self._check()
-        for stream in _unique(self._reader, self._writer):
-            stream.flush()
 
     def close(self: Self, /) -> None:
         owner: TextIO | IO[bytes]
@@ -284,34 +301,8 @@ def _buffered(
     return io.BufferedWriter(raw, size)
 
 
-class _TextView(io.TextIOBase):
+class _TextView(_View[TextIO], io.TextIOBase):
     """Mode-restricted view for substituted streams exposing only text I/O."""
-
-    name = "-"
-
-    def __init__(
-        self: Self,
-        /,
-        reader: TextIO | None,
-        writer: TextIO | None,
-        mode: str,
-    ) -> None:
-        super().__init__()
-        self._reader = reader
-        self._writer = writer
-        self.mode = mode
-
-    def _check(self: Self, /) -> None:
-        if self.closed:
-            raise ValueError("I/O operation on closed file")
-
-    def _one(self: Self, /, operation: str) -> TextIO:
-        endpoints: list[TextIO]
-        self._check()
-        endpoints = _unique(self._reader, self._writer)
-        if len(endpoints) != 1:
-            _unsupported(operation)
-        return endpoints[0]
 
     def _read(self: Self, /) -> TextIO:
         self._check()
@@ -345,20 +336,6 @@ class _TextView(io.TextIOBase):
     def line_buffering(self: Self, /) -> bool:
         return getattr(self._one("line_buffering"), "line_buffering", False)
 
-    def readable(self: Self, /) -> bool:
-        self._check()
-        return self._reader is not None
-
-    def writable(self: Self, /) -> bool:
-        self._check()
-        return self._writer is not None
-
-    def seekable(self: Self, /) -> bool:
-        endpoints: list[TextIO]
-        self._check()
-        endpoints = _unique(self._reader, self._writer)
-        return len(endpoints) == 1 and endpoints[0].seekable()
-
     def read(self: Self, /, size: SupportsIndex | None = -1) -> str:
         return self._read().read(size)  # type: ignore[arg-type]
 
@@ -372,32 +349,8 @@ class _TextView(io.TextIOBase):
         writer = self._write()
         return writer.write(s)
 
-    def tell(self: Self, /) -> int:
-        return self._one("tell").tell()
-
-    def seek(
-        self: Self,
-        /,
-        offset: SupportsIndex,
-        whence: int = io.SEEK_SET,
-    ) -> int:
-        return self._one("seek").seek(offset, whence)  # type: ignore[arg-type]
-
     def truncate(self: Self, /, size: SupportsIndex | None = None) -> int:
         return self._write().truncate(size)  # type: ignore[arg-type]
-
-    def fileno(self: Self, /) -> int:
-        return self._one("fileno").fileno()
-
-    def isatty(self: Self, /) -> bool:
-        self._check()
-        return all([s.isatty() for s in _unique(self._reader, self._writer)])
-
-    def flush(self: Self, /) -> None:
-        stream: TextIO
-        self._check()
-        for stream in _unique(self._reader, self._writer):
-            stream.flush()
 
     def close(self: Self, /) -> None:
         stack: contextlib.ExitStack
