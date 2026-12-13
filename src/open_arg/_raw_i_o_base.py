@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from typing_extensions import Buffer, TypeAliasType
 
     RawIOBaseMode = TypeAliasType(
-        "NoBufferingMode",
+        "RawIOBaseMode",
         Literal["+ab", "+ba", "a+b", "ab+", "b+a", "ba+"]
         | Literal["+br", "+rb", "b+r", "br+", "r+b", "rb+"]
         | Literal["+bw", "+wb", "b+w", "bw+", "w+b", "wb+"]
