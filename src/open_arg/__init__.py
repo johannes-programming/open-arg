@@ -154,7 +154,7 @@ def open_arg(
     "..."
     buffering_: int
     chars: set[str]
-    cm: TextIO | IO[bytes]
+    cm: contextlib.AbstractContextManager[TextIO | IO[bytes]]
     count: int
     file_: int | str
     stream: TextIO | IO[bytes]
