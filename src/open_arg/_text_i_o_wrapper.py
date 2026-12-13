@@ -53,51 +53,23 @@ def _validate(
     errors: str | None,
     newline: str | None,
     closefd: bool,
-) -> tuple[bool, bool, bool, str, str | None, str | None]:
-    binary: bool
-    directory: str
-    encoding_: str | None
-    errors_: str | None
-    layer: IO[bytes]
-    probe: TextIO | IO[bytes]
-    raw: IO[bytes]
-    target: str
-    text: TextIO
-    # A private temporary directory isolates the argument-validation target.
-    # No access to the assumed file '-' or to its external connections occurs.
+) -> tuple[bool, bool, str, str | None, str | None]:
+    # Validate with open() without accessing the captured streams.
     with tempfile.TemporaryDirectory() as directory:
         target = os.path.join(directory, "-")
         if "r" in mode:
             with open(target, "wb"):
                 pass
         with open(
-            target,
-            mode,
-            buffering,
-            encoding,
-            errors,
-            newline,
-            closefd,
+            target, mode, buffering, encoding, errors, newline, closefd
         ) as probe:
-            binary = "b" in mode
-            # The validated mode determines the result type of open().
-            if binary:
-                layer = probe  # type: ignore[assignment]
-                encoding_ = None
-                errors_ = None
-            else:
-                text = probe  # type: ignore[assignment]
-                layer = text.buffer
-                encoding_ = text.encoding
-                errors_ = text.errors
-            raw = layer if isinstance(layer, io.RawIOBase) else layer.raw  # type: ignore[attr-defined]
+            text: TextIO = probe  # type: ignore[assignment]
             return (
-                probe.readable(),
-                probe.writable(),
-                binary,
-                raw.mode,
-                encoding_,
-                errors_,
+                text.readable(),
+                text.writable(),
+                text.buffer.raw.mode,  # type: ignore[attr-defined]
+                text.encoding,
+                text.errors,
             )
 
 
@@ -107,7 +79,6 @@ _T = TypeVar("_T")
 def _unique(
     *objects: _T | None,
 ) -> list[_T]:
-    obj: _T | None
     result: list[_T]
     result = []
     for obj in objects:
@@ -158,7 +129,6 @@ class _Raw(io.RawIOBase):
             raise ValueError("I/O operation on closed file")
 
     def _one(self: Self, /, operation: str) -> TextIO | IO[bytes]:
-        endpoints: list[TextIO | IO[bytes]]
         self._check()
         endpoints = _unique(self._reader, self._writer)
         if len(endpoints) != 1:
@@ -174,7 +144,6 @@ class _Raw(io.RawIOBase):
         return self._writer is not None
 
     def seekable(self: Self, /) -> bool:
-        endpoints: list[TextIO | IO[bytes]]
         self._check()
         endpoints = _unique(self._reader, self._writer)
         return len(endpoints) == 1 and endpoints[0].seekable()
@@ -182,7 +151,6 @@ class _Raw(io.RawIOBase):
     def readinto(self: Self, /, b: Buffer) -> int | None:
         data: bytes | None
         readinto: abc.Callable[[memoryview], int | None] | None
-        view: memoryview
         self._check()
         if self._reader is None:
             _unsupported("read")
@@ -192,7 +160,6 @@ class _Raw(io.RawIOBase):
             readinto = getattr(self._reader, "readinto", None)
         if readinto is not None:
             return readinto(view)  # type: ignore[no-any-return]
-        # A text-only reader used in binary mode must fail naturally.
         data = self._reader.read(len(view))  # type: ignore[assignment]
         if data is None:
             return None
@@ -201,11 +168,9 @@ class _Raw(io.RawIOBase):
 
     def write(self: Self, /, b: Buffer) -> int | None:
         write: abc.Callable[[Buffer], int | None]
-        written: int | None
         self._check()
         if self._writer is None:
             _unsupported("write")
-        # A text-only writer used in binary mode must fail naturally.
         write = self._writer.write  # type: ignore[assignment]
         written = write(b)
         # The outer layer controls buffering. Do not leave its flushed
@@ -234,22 +199,15 @@ class _Raw(io.RawIOBase):
         return self._writer.truncate(size)  # type: ignore[arg-type]
 
     def isatty(self: Self, /) -> bool:
-        endpoints: list[TextIO | IO[bytes]]
         self._check()
-        endpoints = _unique(self._reader, self._writer)
-        return all([s.isatty() for s in endpoints])
+        return all([s.isatty() for s in _unique(self._reader, self._writer)])
 
     def flush(self: Self, /) -> None:
-        endpoints: list[TextIO | IO[bytes]]
-        stream: TextIO | IO[bytes]
         self._check()
-        endpoints = _unique(self._reader, self._writer)
-        for stream in endpoints:
+        for stream in _unique(self._reader, self._writer):
             stream.flush()
 
     def close(self: Self, /) -> None:
-        owner: TextIO | IO[bytes]
-        stack: contextlib.ExitStack
         if self.closed:
             return
         with contextlib.ExitStack() as stack:
@@ -297,21 +255,12 @@ def _buffered(
     writer_owner: TextIO | IO[bytes] | None,
     size: int,
     raw_mode: str,
-) -> io.RawIOBase | io.BufferedIOBase:
-    r: _Raw
-    raw: _Raw
-    w: _Raw
+) -> io.BufferedIOBase:
     if reader is not None and writer is not None and reader is not writer:
-        if size == 0:
-            return _Raw(
-                reader, writer, _unique(reader_owner, writer_owner), raw_mode
-            )
         r = _Raw(reader, None, _unique(reader_owner), "rb")
         w = _Raw(None, writer, _unique(writer_owner), "wb")
         return _Pair(r, w, size, raw_mode)
     raw = _Raw(reader, writer, _unique(reader_owner, writer_owner), raw_mode)
-    if size == 0:
-        return raw
     if reader is not None and writer is not None:
         return io.BufferedRandom(raw, size)
     if reader is not None:
@@ -341,7 +290,6 @@ class _TextView(io.TextIOBase):
             raise ValueError("I/O operation on closed file")
 
     def _one(self: Self, /, operation: str) -> TextIO:
-        endpoints: list[TextIO]
         self._check()
         endpoints = _unique(self._reader, self._writer)
         if len(endpoints) != 1:
@@ -389,7 +337,6 @@ class _TextView(io.TextIOBase):
         return self._writer is not None
 
     def seekable(self: Self, /) -> bool:
-        endpoints: list[TextIO]
         self._check()
         endpoints = _unique(self._reader, self._writer)
         return len(endpoints) == 1 and endpoints[0].seekable()
@@ -429,14 +376,11 @@ class _TextView(io.TextIOBase):
         return all([s.isatty() for s in _unique(self._reader, self._writer)])
 
     def flush(self: Self, /) -> None:
-        stream: TextIO | IO[bytes]
         self._check()
         for stream in _unique(self._reader, self._writer):
             stream.flush()
 
     def close(self: Self, /) -> None:
-        stack: contextlib.ExitStack
-        stream: TextIO | IO[bytes]
         if self.closed:
             return
         with contextlib.ExitStack() as stack:
@@ -455,50 +399,24 @@ def _text_i_o_wrapper(
     mode: TextIOWrapperMode,
     newline: str | None,
 ) -> abc.Iterator[TextIO | IO[bytes]]:
-    binary: bool
-    buffer: io.RawIOBase | io.BufferedIOBase
-    construction: contextlib.ExitStack
-    encoding_: str | None
-    errors_: str | None
     r: TextIO | None
-    raw_mode: str
-    reader: TextIO | IO[bytes] | None
-    reader_owner: TextIO | None
-    reading: bool
-    size: int
-    stdin: TextIO
-    stdout: TextIO
-    stream: TextIO | IO[bytes]
     w: TextIO | None
-    writer: TextIO | IO[bytes] | None
-    writer_owner: TextIO | None
-    writing: bool
+    stream: TextIO | IO[bytes]
     # Capture before validation and retain these exact owners until closing.
     stdin, stdout = sys.stdin, sys.stdout
-    reading, writing, binary, raw_mode, encoding_, errors_ = _validate(
-        mode,
-        buffering,
-        encoding,
-        errors,
-        newline,
-        closefd,
+    reading, writing, raw_mode, encoding_, errors_ = _validate(
+        mode, buffering, encoding, errors, newline, closefd
     )
     reader_owner = stdin if reading else None
     writer_owner = stdout if writing else None
     reader = _binary_layer(reader_owner)
     writer = _binary_layer(writer_owner)
-    size = (
-        buffering
-        if buffering > 1 or buffering == 0
-        else io.DEFAULT_BUFFER_SIZE
-    )
+    size = buffering if buffering > 1 else io.DEFAULT_BUFFER_SIZE
 
-    # A substituted stream may offer only text I/O. In text mode its own text
-    # configuration is part of the caller's compatible external circumstances.
-    if not binary and (
-        (reading and reader is None) or (writing and writer is None)
-    ):
-        with contextlib.ExitStack() as construction:
+    with contextlib.ExitStack() as construction:
+        # A substituted stream may offer only text I/O. Preserve its own
+        # text configuration, wrapping only the available byte layers.
+        if (reading and reader is None) or (writing and writer is None):
             r = reader_owner
             w = writer_owner
             if reader is not None:
@@ -520,23 +438,11 @@ def _text_i_o_wrapper(
                 )
                 construction.callback(w.close)
             stream = _TextView(r, w, mode)  # type: ignore[assignment]
-            construction.pop_all()
-        with stream:
-            yield stream
-        return
-
-    # For binary mode a duck-typed byte stream need not expose a .buffer.
-    # If it actually supplies text, byte operations naturally fail.
-    reader = reader if reader is not None else reader_owner
-    writer = writer if writer is not None else writer_owner
-    with contextlib.ExitStack() as construction:
-        buffer = _buffered(
-            reader, writer, reader_owner, writer_owner, size, raw_mode
-        )
-        construction.callback(buffer.close)
-        if binary:
-            stream = buffer  # type: ignore[assignment]
         else:
+            buffer = _buffered(
+                reader, writer, reader_owner, writer_owner, size, raw_mode
+            )
+            construction.callback(buffer.close)
             stream = io.TextIOWrapper(  # type: ignore[type-var]
                 buffer,
                 encoding=encoding_,
