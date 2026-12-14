@@ -1,74 +1,51 @@
 __all__: list[str] = ["TestStandardStreamClosure"]
 
-import errno
+import contextlib
+import gc
+import io
 import os
 import sys
 import tempfile
 import unittest
+import weakref
 from pathlib import Path
-from typing import IO, Protocol, Self, TypedDict
+from typing import IO, Self, TypedDict
 from unittest.mock import patch
 
 from open_arg import open_arg
 
-MODES: dict[str, tuple[bool, bool]]
-MODES = {
-    "r": (True, False),
-    "w": (False, True),
-    "a": (False, True),
-    "x": (False, True),
-    "r+": (True, True),
-    "w+": (True, True),
-    "a+": (True, True),
-    "x+": (True, True),
-}
-
-
-class _ExceptionContext(Protocol):
-    @property
-    def exception(self: Self, /) -> OSError:
-        """The exception captured by the context manager."""
+MODES = ("r", "w", "a", "x", "r+", "w+", "a+", "x+")
 
 
 class _CloseKwargs(TypedDict, total=False):
     closefd: bool
+    buffering: int
 
 
 class BodyError(Exception):
     pass
 
 
+class _TextWithBuffer(io.StringIO):
+    """A substitute that does not own its byte layer."""
+
+    def __init__(self: Self, /, buffer: io.BytesIO) -> None:
+        super().__init__()
+        self.buffer = buffer
+
+
 class TestStandardStreamClosure(unittest.TestCase):
-    def assert_stream_state(
-        self: Self,
-        /,
-        stream: IO[str],
-        fd: int,
-        should_close: bool,
-    ) -> None:
+    def assert_stream_state(self: Self, /, stream: IO[str], fd: int) -> None:
         with self.subTest(check="file descriptor"):
-            self._assert_descriptor_state(fd, should_close)
-
+            os.fstat(fd)
         with self.subTest(check="stream.closed"):
-            self.assertEqual(stream.closed, should_close)
-
-    def _assert_descriptor_state(
-        self: Self, /, fd: int, should_close: bool
-    ) -> None:
-        cm: _ExceptionContext
-        if should_close:
-            with self.assertRaises(OSError) as cm:
-                os.fstat(fd)
-            self.assertEqual(cm.exception.errno, errno.EBADF)
-        else:
-            os.fstat(fd)  # Must not raise.
+            self.assertFalse(stream.closed)
 
     def check_case(
         self: Self,
         /,
         mode: str,
         kwargs: _CloseKwargs,
-        expected: tuple[bool, bool],
         exceptional: bool,
     ) -> None:
         directory: str
@@ -96,7 +73,7 @@ class TestStandardStreamClosure(unittest.TestCase):
                 )
 
                 self._check_stream_states(
-                    stdin, stdout, stdin_fd, stdout_fd, expected
+                    stdin, stdout, stdin_fd, stdout_fd
                 )
 
     def _run_patched_case(
@@ -117,15 +94,17 @@ class TestStandardStreamClosure(unittest.TestCase):
     def _exit_case(
         self: Self, /, mode: str, kwargs: _CloseKwargs, exceptional: bool
     ) -> None:
+        stream: IO[str] | IO[bytes]
         if exceptional:
             with (
                 self.assertRaises(BodyError),
-                open_arg("-", mode, **kwargs),
+                open_arg("-", mode, **kwargs) as stream,
             ):
                 raise BodyError
         else:
-            with open_arg("-", mode, **kwargs):
+            with open_arg("-", mode, **kwargs) as stream:
                 pass
+        self.assertTrue(stream.closed)
 
     def _check_stream_states(
         self: Self,
@@ -134,37 +113,33 @@ class TestStandardStreamClosure(unittest.TestCase):
         stdout: IO[str],
         stdin_fd: int,
         stdout_fd: int,
-        expected: tuple[bool, bool],
     ) -> None:
         # Check before the fixture itself closes either stream.
         with self.subTest(standard_stream="stdin"):
-            self.assert_stream_state(stdin, stdin_fd, expected[0])
+            self.assert_stream_state(stdin, stdin_fd)
         with self.subTest(standard_stream="stdout"):
-            self.assert_stream_state(stdout, stdout_fd, expected[1])
+            self.assert_stream_state(stdout, stdout_fd)
 
     def check_all_modes(self: Self, /, exceptional: bool) -> None:
         base_mode: str
-        expected: tuple[bool, bool]
-        for base_mode, expected in MODES.items():
-            self._check_mode_variants(base_mode, expected, exceptional)
+        for base_mode in MODES:
+            self._check_mode_variants(base_mode, exceptional)
 
     def _check_mode_variants(
         self: Self,
         /,
         base_mode: str,
-        expected: tuple[bool, bool],
         exceptional: bool,
     ) -> None:
         suffix: str
         for suffix in ("", "t", "b"):
-            self._check_mode_suffix(base_mode, suffix, expected, exceptional)
+            self._check_mode_suffix(base_mode, suffix, exceptional)
 
     def _check_mode_suffix(
         self: Self,
         /,
         base_mode: str,
         suffix: str,
-        expected: tuple[bool, bool],
         exceptional: bool,
     ) -> None:
         cases: tuple[_CloseKwargs, ...]
@@ -172,18 +147,117 @@ class TestStandardStreamClosure(unittest.TestCase):
         mode: str
         mode = base_mode + suffix
         cases = ({}, {"closefd": True})
+        if suffix == "b":
+            cases += ({"buffering": 0}, {"buffering": 0, "closefd": True})
         for kwargs in cases:
             with self.subTest(
                 mode=mode,
                 closefd=kwargs.get("closefd", "default"),
+                buffering=kwargs.get("buffering", "default"),
             ):
-                self.check_case(mode, kwargs, expected, exceptional)
+                self.check_case(mode, kwargs, exceptional)
 
     def test_normal_exit(self: Self, /) -> None:
         self.check_all_modes(exceptional=False)
 
     def test_exceptional_exit(self: Self, /) -> None:
         self.check_all_modes(exceptional=True)
+
+    def test_text_only_streams(self: Self, /) -> None:
+        sink: io.StringIO
+        source: io.StringIO
+        stream: IO[str]
+        with (
+            io.StringIO("input") as source,
+            io.StringIO() as sink,
+            patch.multiple(sys, stdin=source, stdout=sink),
+            open_arg("-", "r+") as stream,
+        ):
+            self.assertEqual(stream.read(), "input")
+            stream.write("output")
+            self.assertRaises(io.UnsupportedOperation, stream.fileno)
+            stream.close()
+            self.assertTrue(stream.closed)
+            self.assertFalse(source.closed)
+            self.assertFalse(sink.closed)
+            self.assertEqual(sink.getvalue(), "output")
+
+    def test_mixed_text_and_byte_streams(self: Self, /) -> None:
+        buffer: io.BytesIO
+        sink: io.TextIOWrapper
+        source: io.StringIO
+        stream: IO[str]
+        with (
+            io.StringIO("input") as source,
+            io.BytesIO() as buffer,
+            io.TextIOWrapper(buffer, encoding="utf-8") as sink,
+            patch.multiple(sys, stdin=source, stdout=sink),
+            open_arg("-", "r+", encoding="utf-8") as stream,
+        ):
+            self.assertEqual(stream.read(), "input")
+            stream.write("output")
+            self.assertRaises(io.UnsupportedOperation, stream.fileno)
+            stream.close()
+            self.assertTrue(stream.closed)
+            self.assertFalse(source.closed)
+            self.assertFalse(sink.closed)
+            self.assertEqual(buffer.getvalue(), b"output")
+
+    def test_unused_wrappers_are_not_retained(self: Self, /) -> None:
+        buffering: int
+        bufferings: tuple[int, ...]
+        mode: str
+        for mode in ("r", "w", "r+", "rb", "wb", "r+b"):
+            bufferings = (-1, 0) if "b" in mode else (-1,)
+            for buffering in bufferings:
+                with self.subTest(mode=mode, buffering=buffering):
+                    self._check_wrapper_references(mode, buffering)
+
+    def _check_wrapper_references(
+        self: Self, /, mode: str, buffering: int
+    ) -> None:
+        sink: io.BytesIO
+        source: io.BytesIO
+        stack: contextlib.ExitStack
+        stdin: _TextWithBuffer
+        stdin_ref: weakref.ReferenceType[_TextWithBuffer]
+        stdout: _TextWithBuffer
+        stdout_ref: weakref.ReferenceType[_TextWithBuffer]
+        stream: IO[str] | IO[bytes]
+        with (
+            io.BytesIO(b"input") as source,
+            io.BytesIO() as sink,
+            contextlib.ExitStack() as stack,
+        ):
+            stdin = _TextWithBuffer(source)
+            stdout = _TextWithBuffer(sink)
+            stdin_ref = weakref.ref(stdin)
+            stdout_ref = weakref.ref(stdout)
+            with patch.multiple(sys, stdin=stdin, stdout=stdout):
+                stream = stack.enter_context(
+                    open_arg("-", mode, buffering=buffering)
+                )
+            del stdin, stdout
+            gc.collect()
+            self.assertIsNone(stdin_ref())
+            self.assertIsNone(stdout_ref())
+            self.assertFalse(stream.closed)
+            self.assertRaises(io.UnsupportedOperation, stream.fileno)
+        self.assertTrue(stream.closed)
+
+    def test_dash_requires_closefd(self: Self, /) -> None:
+        buffering: int
+        bufferings: tuple[int, ...]
+        mode: str
+        for mode in ("r", "w", "r+", "rb", "wb", "r+b"):
+            bufferings = (-1, 0) if "b" in mode else (-1,)
+            for buffering in bufferings:
+                with (
+                    self.subTest(mode=mode, buffering=buffering),
+                    self.assertRaises(ValueError),
+                    open_arg("-", mode, buffering=buffering, closefd=False),
+                ):
+                    pass
 
 
 if __name__ == "__main__":

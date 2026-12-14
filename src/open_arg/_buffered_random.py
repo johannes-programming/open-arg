@@ -17,7 +17,6 @@ from typing import (
     Self,
     SupportsIndex,
     TextIO,
-    TypeVar,
 )
 
 if TYPE_CHECKING:
@@ -58,17 +57,6 @@ def _validate(
             return probe.mode
 
 
-_T = TypeVar("_T")
-
-
-def _unique(first: _T | None, second: _T | None = None) -> list[_T]:
-    if first is None:
-        return [] if second is None else [second]
-    if second is None or second is first:
-        return [first]
-    return [first, second]
-
-
 def _unsupported(operation: str) -> Never:
     raise io.UnsupportedOperation(operation)
 
@@ -96,14 +84,12 @@ class _Raw(io.RawIOBase):
         /,
         reader: TextIO | IO[bytes] | None,
         writer: TextIO | IO[bytes] | None,
-        owners: list[TextIO | IO[bytes]],
         mode: str,
     ) -> None:
         super().__init__()
         self._reader = reader
         self._writer = writer
         self._endpoint = reader if reader is not None else writer
-        self._owners = owners
         self.mode = mode
 
     def _check(self: Self, /) -> None:
@@ -163,7 +149,8 @@ class _Raw(io.RawIOBase):
         return written
 
     def fileno(self: Self, /) -> int:
-        return self._one("fileno").fileno()
+        self._check()
+        _unsupported("fileno")
 
     def tell(self: Self, /) -> int:
         return self._one("tell").tell()
@@ -190,16 +177,6 @@ class _Raw(io.RawIOBase):
         self._check()
         if self._endpoint is not None:
             self._endpoint.flush()
-
-    def close(self: Self, /) -> None:
-        owner: TextIO | IO[bytes]
-        stack: contextlib.ExitStack
-        if self.closed:
-            return
-        with contextlib.ExitStack() as stack:
-            for owner in self._owners:
-                stack.callback(owner.close)
-            super().close()
 
 
 class _Pair(io.BufferedRWPair):
@@ -254,18 +231,19 @@ def _buffered_random(
     stream: io.BufferedIOBase
     writer: TextIO | IO[bytes] | None
     writer_raw: _Raw
-    # Capture before validation and retain these exact owners until closing.
+    # Capture before validation.
     stdin, stdout = sys.stdin, sys.stdout
     raw_mode = _validate(mode, buffering, encoding, errors, newline, closefd)
     reader = _binary_layer(stdin)
     writer = _binary_layer(stdout)
+    del stdin, stdout
     size = buffering if buffering > 1 else io.DEFAULT_BUFFER_SIZE
     if reader is not None and writer is not None and reader is not writer:
-        reader_raw = _Raw(reader, None, _unique(stdin), "rb")
-        writer_raw = _Raw(None, writer, _unique(stdout), "wb")
+        reader_raw = _Raw(reader, None, "rb")
+        writer_raw = _Raw(None, writer, "wb")
         stream = _Pair(reader_raw, writer_raw, size, raw_mode)
     else:
-        raw = _Raw(reader, writer, _unique(stdin, stdout), raw_mode)
+        raw = _Raw(reader, writer, raw_mode)
         if reader is not None and writer is not None:
             stream = io.BufferedRandom(raw, size)
         elif reader is not None:

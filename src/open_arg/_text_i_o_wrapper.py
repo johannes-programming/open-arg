@@ -151,7 +151,8 @@ class _View(io.IOBase, Generic[_Stream]):
         return self._endpoint is not None and self._endpoint.seekable()
 
     def fileno(self: Self, /) -> int:
-        return self._one("fileno").fileno()
+        self._check()
+        _unsupported("fileno")
 
     def tell(self: Self, /) -> int:
         return self._one("tell").tell()
@@ -177,17 +178,6 @@ class _View(io.IOBase, Generic[_Stream]):
 
 class _Raw(_View[TextIO | IO[bytes]], io.RawIOBase):
     """Raw interface over at most one captured byte stream."""
-
-    def __init__(
-        self: Self,
-        /,
-        reader: TextIO | IO[bytes] | None,
-        writer: TextIO | IO[bytes] | None,
-        owners: list[TextIO | IO[bytes]],
-        mode: str,
-    ) -> None:
-        super().__init__(reader, writer, mode)
-        self._owners = owners
 
     def readinto(self: Self, /, b: Buffer) -> int | None:
         data: bytes | None
@@ -227,16 +217,6 @@ class _Raw(_View[TextIO | IO[bytes]], io.RawIOBase):
             _unsupported("truncate")
         return self._writer.truncate(size)  # type: ignore[arg-type]
 
-    def close(self: Self, /) -> None:
-        owner: TextIO | IO[bytes]
-        stack: contextlib.ExitStack
-        if self.closed:
-            return
-        with contextlib.ExitStack() as stack:
-            for owner in self._owners:
-                stack.callback(owner.close)
-            super().close()
-
 
 class _Pair(io.BufferedRWPair):
     """Buffered duplex streams without a common exposed raw file."""
@@ -273,8 +253,6 @@ class _Pair(io.BufferedRWPair):
 def _buffered(
     reader: TextIO | IO[bytes] | None,
     writer: TextIO | IO[bytes] | None,
-    reader_owner: TextIO | IO[bytes] | None,
-    writer_owner: TextIO | IO[bytes] | None,
     size: int,
     raw_mode: str,
 ) -> io.BufferedIOBase:
@@ -282,10 +260,10 @@ def _buffered(
     raw: _Raw
     w: _Raw
     if reader is not None and writer is not None and reader is not writer:
-        r = _Raw(reader, None, _unique(reader_owner), "rb")
-        w = _Raw(None, writer, _unique(writer_owner), "wb")
+        r = _Raw(reader, None, "rb")
+        w = _Raw(None, writer, "wb")
         return _Pair(r, w, size, raw_mode)
-    raw = _Raw(reader, writer, _unique(reader_owner, writer_owner), raw_mode)
+    raw = _Raw(reader, writer, raw_mode)
     if reader is not None and writer is not None:
         return io.BufferedRandom(raw, size)
     if reader is not None:
@@ -295,6 +273,17 @@ def _buffered(
 
 class _TextView(_View[TextIO], io.TextIOBase):
     """Mode-restricted view for substituted streams exposing only text I/O."""
+
+    def __init__(
+        self: Self,
+        /,
+        reader: TextIO | None,
+        writer: TextIO | None,
+        owned: TextIO | None,
+        mode: str,
+    ) -> None:
+        super().__init__(reader, writer, mode)
+        self._owned = owned
 
     def _read(self: Self, /) -> TextIO:
         self._check()
@@ -346,12 +335,11 @@ class _TextView(_View[TextIO], io.TextIOBase):
 
     def close(self: Self, /) -> None:
         stack: contextlib.ExitStack
-        stream: TextIO
         if self.closed:
             return
         with contextlib.ExitStack() as stack:
-            for stream in self._endpoints:
-                stack.callback(stream.close)
+            if self._owned is not None:
+                stack.callback(self._owned.close)
             super().close()
 
 
@@ -369,59 +357,59 @@ def _text_i_o_wrapper(
     construction: contextlib.ExitStack
     encoding_: str | None
     errors_: str | None
+    owned: TextIO | None
     r: TextIO | None
     raw_mode: str
     reader: TextIO | IO[bytes] | None
-    reader_owner: TextIO | None
     reading: bool
     size: int
-    stdin: TextIO
-    stdout: TextIO
+    stdin: TextIO | None
+    stdout: TextIO | None
     stream: TextIO | IO[bytes]
     w: TextIO | None
     writer: TextIO | IO[bytes] | None
-    writer_owner: TextIO | None
     writing: bool
-    # Capture before validation and retain these exact owners until closing.
+    # Capture before validation.
     stdin, stdout = sys.stdin, sys.stdout
     reading, writing, raw_mode, encoding_, errors_ = _validate(
         mode, buffering, encoding, errors, newline, closefd
     )
-    reader_owner = stdin if reading else None
-    writer_owner = stdout if writing else None
-    reader = _binary_layer(reader_owner)
-    writer = _binary_layer(writer_owner)
+    stdin = stdin if reading else None
+    stdout = stdout if writing else None
+    reader = _binary_layer(stdin)
+    writer = _binary_layer(stdout)
     size = buffering if buffering > 1 else io.DEFAULT_BUFFER_SIZE
 
     with contextlib.ExitStack() as construction:
         # A substituted stream may offer only text I/O. Preserve its own
         # text configuration, wrapping only the available byte layers.
         if (reading and reader is None) or (writing and writer is None):
-            r = reader_owner
-            w = writer_owner
+            owned = None
+            r = stdin if reader is None else None
+            w = stdout if writer is None else None
             if reader is not None:
                 r = io.TextIOWrapper(  # type: ignore[type-var]
-                    _buffered(reader, None, reader_owner, None, size, "rb"),
+                    _buffered(reader, None, size, "rb"),
                     encoding=encoding_,
                     errors=errors_,
                     newline=newline,
                 )
+                owned = r
                 construction.callback(r.close)
             elif writer is not None:
                 w = io.TextIOWrapper(  # type: ignore[type-var]
-                    _buffered(None, writer, None, writer_owner, size, "wb"),
+                    _buffered(None, writer, size, "wb"),
                     encoding=encoding_,
                     errors=errors_,
                     newline=newline,
                     line_buffering=buffering == 1
                     or (buffering < 0 and writer.isatty()),
                 )
+                owned = w
                 construction.callback(w.close)
-            stream = _TextView(r, w, mode)  # type: ignore[assignment]
+            stream = _TextView(r, w, owned, mode)  # type: ignore[assignment]
         else:
-            buffer = _buffered(
-                reader, writer, reader_owner, writer_owner, size, raw_mode
-            )
+            buffer = _buffered(reader, writer, size, raw_mode)
             construction.callback(buffer.close)
             stream = io.TextIOWrapper(  # type: ignore[type-var]
                 buffer,
@@ -433,5 +421,6 @@ def _text_i_o_wrapper(
             )
             stream.mode = mode  # type: ignore[misc]
         construction.pop_all()
+    del stdin, stdout
     with stream:
         yield stream

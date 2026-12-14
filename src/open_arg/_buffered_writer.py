@@ -39,12 +39,10 @@ class _Raw(io.RawIOBase):
         self: Self,
         /,
         writer: TextIO | IO[bytes],
-        owner: TextIO | IO[bytes],
         mode: str,
     ) -> None:
         super().__init__()
         self._writer = writer
-        self._owner = owner
         self.mode = mode
 
     def _check(self: Self, /) -> None:
@@ -80,7 +78,7 @@ class _Raw(io.RawIOBase):
 
     def fileno(self: Self, /) -> int:
         self._check()
-        return self._writer.fileno()
+        raise io.UnsupportedOperation("fileno")
 
     def tell(self: Self, /) -> int:
         self._check()
@@ -107,14 +105,6 @@ class _Raw(io.RawIOBase):
         self._check()
         self._writer.flush()
 
-    def close(self: Self, /) -> None:
-        stack: contextlib.ExitStack
-        if self.closed:
-            return
-        with contextlib.ExitStack() as stack:
-            stack.callback(self._owner.close)
-            super().close()
-
 
 @contextlib.contextmanager
 def _buffered_writer(
@@ -135,7 +125,7 @@ def _buffered_writer(
     stream: io.BufferedWriter
     target: str
     writer: TextIO | IO[bytes] | None
-    # Capture stdout before validation and retain its ownership.
+    # Capture stdout before validation.
     stdout = sys.stdout
     # Validate with open() without accessing the captured stream.
     with tempfile.TemporaryDirectory() as directory:
@@ -153,6 +143,7 @@ def _buffered_writer(
         if writer is None:
             writer = stdout
     size = buffering if buffering > 1 else io.DEFAULT_BUFFER_SIZE
-    raw = _Raw(writer, stdout, raw_mode)
+    del stdout
+    raw = _Raw(writer, raw_mode)
     with io.BufferedWriter(raw, size) as stream:
         yield stream  # type: ignore[misc]

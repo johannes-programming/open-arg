@@ -38,12 +38,10 @@ class _Raw(io.RawIOBase):
         self: Self,
         /,
         reader: TextIO | IO[bytes],
-        owner: TextIO | IO[bytes],
         mode: str,
     ) -> None:
         super().__init__()
         self._reader = reader
-        self._owner = owner
         self.mode = mode
 
     def _check(self: Self, /) -> None:
@@ -86,7 +84,7 @@ class _Raw(io.RawIOBase):
 
     def fileno(self: Self, /) -> int:
         self._check()
-        return self._reader.fileno()
+        raise io.UnsupportedOperation("fileno")
 
     def tell(self: Self, /) -> int:
         self._check()
@@ -113,14 +111,6 @@ class _Raw(io.RawIOBase):
         self._check()
         self._reader.flush()
 
-    def close(self: Self, /) -> None:
-        stack: contextlib.ExitStack
-        if self.closed:
-            return
-        with contextlib.ExitStack() as stack:
-            stack.callback(self._owner.close)
-            super().close()
-
 
 @contextlib.contextmanager
 def _buffered_reader(
@@ -139,7 +129,7 @@ def _buffered_reader(
     size: int
     stdin: TextIO
     stream: io.BufferedReader
-    # Capture stdin before validation and retain its ownership.
+    # Capture stdin before validation.
     stdin = sys.stdin
     with open(
         os.devnull, mode, buffering, encoding, errors, newline, closefd
@@ -155,6 +145,7 @@ def _buffered_reader(
         # Preserve the original failure when stdin is unavailable.
         raise io.UnsupportedOperation("File or stream is not writable.")
     size = buffering if buffering > 1 else io.DEFAULT_BUFFER_SIZE
-    raw = _Raw(reader, stdin, raw_mode)
+    del stdin
+    raw = _Raw(reader, raw_mode)
     with io.BufferedReader(raw, size) as stream:
         yield stream

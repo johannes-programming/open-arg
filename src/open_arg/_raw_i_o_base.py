@@ -116,8 +116,7 @@ def _binary_layer(
 class _Raw(io.RawIOBase):
     """Raw interface over the applicable captured byte streams.
 
-    Owners are the original captured objects, not just their byte layers.
-    Distinct endpoints have no single exposed descriptor or position.
+    Distinct endpoints have no single position.
     """
 
     name = "-"
@@ -127,14 +126,12 @@ class _Raw(io.RawIOBase):
         /,
         reader: TextIO | IO[bytes] | None,
         writer: TextIO | IO[bytes] | None,
-        owners: list[TextIO | IO[bytes]],
         mode: str,
     ) -> None:
         super().__init__()
         self._reader = reader
         self._writer = writer
         self._endpoints = _unique(reader, writer)
-        self._owners = owners
         self.mode = mode
 
     def _check(self: Self, /) -> None:
@@ -194,7 +191,8 @@ class _Raw(io.RawIOBase):
         return written
 
     def fileno(self: Self, /) -> int:
-        return self._one("fileno").fileno()
+        self._check()
+        _unsupported("fileno")
 
     def tell(self: Self, /) -> int:
         return self._one("tell").tell()
@@ -223,16 +221,6 @@ class _Raw(io.RawIOBase):
         for stream in self._endpoints:
             stream.flush()
 
-    def close(self: Self, /) -> None:
-        owner: TextIO | IO[bytes]
-        stack: contextlib.ExitStack
-        if self.closed:
-            return
-        with contextlib.ExitStack() as stack:
-            for owner in self._owners:
-                stack.callback(owner.close)
-            super().close()
-
 
 @contextlib.contextmanager
 def _raw_i_o_base(
@@ -245,27 +233,24 @@ def _raw_i_o_base(
 ) -> abc.Iterator[TextIO | IO[bytes]]:
     raw_mode: str
     reader: TextIO | IO[bytes] | None
-    reader_owner: TextIO | None
     reading: bool
-    stdin: TextIO
-    stdout: TextIO
+    stdin: TextIO | None
+    stdout: TextIO | None
     stream: Any
     writer: TextIO | IO[bytes] | None
-    writer_owner: TextIO | None
     writing: bool
-    # Capture before validation and retain these exact owners until closing.
+    # Capture before validation.
     stdin, stdout = sys.stdin, sys.stdout
     reading, writing, raw_mode = _validate(
         mode, encoding, errors, newline, closefd
     )
-    reader_owner = stdin if reading else None
-    writer_owner = stdout if writing else None
-    reader = _binary_layer(reader_owner)
-    writer = _binary_layer(writer_owner)
+    stdin = stdin if reading else None
+    stdout = stdout if writing else None
+    reader = _binary_layer(stdin)
+    writer = _binary_layer(stdout)
     # Fall back to duck-typed streams that do not expose a byte layer.
-    reader = reader if reader is not None else reader_owner
-    writer = writer if writer is not None else writer_owner
-    with _Raw(
-        reader, writer, _unique(reader_owner, writer_owner), raw_mode
-    ) as stream:
+    reader = reader if reader is not None else stdin
+    writer = writer if writer is not None else stdout
+    del stdin, stdout
+    with _Raw(reader, writer, raw_mode) as stream:
         yield stream

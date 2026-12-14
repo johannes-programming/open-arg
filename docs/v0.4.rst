@@ -79,11 +79,21 @@ that ``SupportsIndex`` with a broken ``__index__`` magic method.)
 Streams and lifetime
 """"""""""""""""""""
 
-Capture the applicable objects currently assigned to ``sys.stdin`` and/or
-``sys.stdout`` at context entry (including redirected or substituted streams),
-and retain them even if those assignments subsequently change.
+Capture the applicable streams at context entry (including redirected or
+substituted streams) and retain only the endpoints used for I/O: their byte
+layers when available, otherwise the streams themselves. Later assignments
+of ``sys.stdin`` or ``sys.stdout`` do not change these endpoints.
+The caller must keep the underlying resources open, including keeping any
+owning text wrappers alive for as long as their byte layers are in use.
 
-If both standard streams are invoked (e.g. ``"+" in mode``) but a feature (such as ``fileno``) can neither meaningfully be applied to both nor has reason to pick one of the two then ``io.UnsupportedOperation`` is raised.
+For ``"-"``, ``closefd`` must be true. Closing a simulation flushes and closes
+its own layers without closing the borrowed standard streams or their layers.
+The ``fileno()`` method of every open simulation layer raises
+``io.UnsupportedOperation``, irrespective of the mode or underlying streams.
+
+If both standard streams are invoked (e.g. ``"+" in mode``) but a feature
+can neither meaningfully be applied to both nor has reason to pick one of the
+two then ``io.UnsupportedOperation`` is raised.
 
 Testing
 -------
