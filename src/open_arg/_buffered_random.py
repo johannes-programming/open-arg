@@ -87,11 +87,7 @@ def _binary_layer(
 
 
 class _Raw(io.RawIOBase):
-    """Raw interface over the applicable captured byte streams.
-
-    Owners are the original captured objects, not just their byte layers.
-    Distinct endpoints have no single exposed descriptor or position.
-    """
+    """Raw interface over at most one captured byte stream."""
 
     name = "-"
 
@@ -106,6 +102,7 @@ class _Raw(io.RawIOBase):
         super().__init__()
         self._reader = reader
         self._writer = writer
+        self._endpoint = reader if reader is not None else writer
         self._owners = owners
         self.mode = mode
 
@@ -113,16 +110,11 @@ class _Raw(io.RawIOBase):
         if self.closed:
             raise ValueError("I/O operation on closed file")
 
-    def _endpoints(self: Self, /) -> list[TextIO | IO[bytes]]:
-        self._check()
-        return _unique(self._reader, self._writer)
-
     def _one(self: Self, /, operation: str) -> TextIO | IO[bytes]:
-        endpoints: list[TextIO | IO[bytes]]
-        endpoints = self._endpoints()
-        if len(endpoints) != 1:
+        self._check()
+        if self._endpoint is None:
             _unsupported(operation)
-        return endpoints[0]
+        return self._endpoint
 
     def readable(self: Self, /) -> bool:
         self._check()
@@ -133,9 +125,8 @@ class _Raw(io.RawIOBase):
         return self._writer is not None
 
     def seekable(self: Self, /) -> bool:
-        endpoints: list[TextIO | IO[bytes]]
-        endpoints = self._endpoints()
-        return len(endpoints) == 1 and endpoints[0].seekable()
+        self._check()
+        return self._endpoint is not None and self._endpoint.seekable()
 
     def readinto(self: Self, /, b: Buffer) -> int | None:
         data: bytes | None
@@ -192,12 +183,13 @@ class _Raw(io.RawIOBase):
         return self._writer.truncate(size)  # type: ignore[arg-type]
 
     def isatty(self: Self, /) -> bool:
-        return all([s.isatty() for s in self._endpoints()])
+        self._check()
+        return self._endpoint is None or bool(self._endpoint.isatty())
 
     def flush(self: Self, /) -> None:
-        stream: TextIO | IO[bytes]
-        for stream in self._endpoints():
-            stream.flush()
+        self._check()
+        if self._endpoint is not None:
+            self._endpoint.flush()
 
     def close(self: Self, /) -> None:
         owner: TextIO | IO[bytes]
@@ -257,9 +249,9 @@ def _buffered_random(
     reader: TextIO | IO[bytes] | None
     reader_raw: _Raw
     size: int
-    stdin: TextIO
-    stdout: TextIO
-    stream: io.RawIOBase | io.BufferedIOBase
+    stdin: TextIO | None
+    stdout: TextIO | None
+    stream: io.BufferedIOBase
     writer: TextIO | IO[bytes] | None
     writer_raw: _Raw
     # Capture before validation and retain these exact owners until closing.
@@ -267,25 +259,14 @@ def _buffered_random(
     raw_mode = _validate(mode, buffering, encoding, errors, newline, closefd)
     reader = _binary_layer(stdin)
     writer = _binary_layer(stdout)
-    size = (
-        buffering
-        if buffering > 1 or buffering == 0
-        else io.DEFAULT_BUFFER_SIZE
-    )
-    if (
-        size != 0
-        and reader is not None
-        and writer is not None
-        and reader is not writer
-    ):
+    size = buffering if buffering > 1 else io.DEFAULT_BUFFER_SIZE
+    if reader is not None and writer is not None and reader is not writer:
         reader_raw = _Raw(reader, None, _unique(stdin), "rb")
         writer_raw = _Raw(None, writer, _unique(stdout), "wb")
         stream = _Pair(reader_raw, writer_raw, size, raw_mode)
     else:
         raw = _Raw(reader, writer, _unique(stdin, stdout), raw_mode)
-        if size == 0:
-            stream = raw
-        elif reader is not None and writer is not None:
+        if reader is not None and writer is not None:
             stream = io.BufferedRandom(raw, size)
         elif reader is not None:
             stream = io.BufferedReader(raw, size)

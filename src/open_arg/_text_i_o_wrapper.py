@@ -82,16 +82,12 @@ def _validate(
 _T = TypeVar("_T")
 
 
-def _unique(
-    *objects: _T | None,
-) -> list[_T]:
-    obj: _T | None
-    result: list[_T]
-    result = []
-    for obj in objects:
-        if obj is not None and not any(obj is x for x in result):
-            result.append(obj)
-    return result
+def _unique(first: _T | None, second: _T | None = None) -> list[_T]:
+    if first is None:
+        return [] if second is None else [second]
+    if second is None or second is first:
+        return [first]
+    return [first, second]
 
 
 def _unsupported(operation: str) -> Never:
@@ -126,22 +122,21 @@ class _View(io.IOBase, Generic[_Stream]):
         super().__init__()
         self._reader = reader
         self._writer = writer
+        self._endpoints = _unique(reader, writer)
+        self._endpoint = (
+            self._endpoints[0] if len(self._endpoints) == 1 else None
+        )
         self.mode = mode
 
     def _check(self: Self, /) -> None:
         if self.closed:
             raise ValueError("I/O operation on closed file")
 
-    def _endpoints(self: Self, /) -> list[_Stream]:
-        self._check()
-        return _unique(self._reader, self._writer)
-
     def _one(self: Self, /, operation: str) -> _Stream:
-        endpoints: list[_Stream]
-        endpoints = self._endpoints()
-        if len(endpoints) != 1:
+        self._check()
+        if self._endpoint is None:
             _unsupported(operation)
-        return endpoints[0]
+        return self._endpoint
 
     def readable(self: Self, /) -> bool:
         self._check()
@@ -152,9 +147,8 @@ class _View(io.IOBase, Generic[_Stream]):
         return self._writer is not None
 
     def seekable(self: Self, /) -> bool:
-        endpoints: list[_Stream]
-        endpoints = self._endpoints()
-        return len(endpoints) == 1 and endpoints[0].seekable()
+        self._check()
+        return self._endpoint is not None and self._endpoint.seekable()
 
     def fileno(self: Self, /) -> int:
         return self._one("fileno").fileno()
@@ -171,20 +165,18 @@ class _View(io.IOBase, Generic[_Stream]):
         return self._one("seek").seek(offset, whence)  # type: ignore[arg-type]
 
     def isatty(self: Self, /) -> bool:
-        return all([s.isatty() for s in self._endpoints()])
+        self._check()
+        return all([s.isatty() for s in self._endpoints])
 
     def flush(self: Self, /) -> None:
         stream: _Stream
-        for stream in self._endpoints():
+        self._check()
+        for stream in self._endpoints:
             stream.flush()
 
 
 class _Raw(_View[TextIO | IO[bytes]], io.RawIOBase):
-    """Raw interface over the applicable captured byte streams.
-
-    Owners are the original captured objects, not just their byte layers.
-    Distinct endpoints have no single exposed descriptor or position.
-    """
+    """Raw interface over at most one captured byte stream."""
 
     def __init__(
         self: Self,
@@ -358,7 +350,7 @@ class _TextView(_View[TextIO], io.TextIOBase):
         if self.closed:
             return
         with contextlib.ExitStack() as stack:
-            for stream in _unique(self._reader, self._writer):
+            for stream in self._endpoints:
                 stack.callback(stream.close)
             super().close()
 
@@ -415,7 +407,7 @@ def _text_i_o_wrapper(
                     newline=newline,
                 )
                 construction.callback(r.close)
-            if writer is not None:
+            elif writer is not None:
                 w = io.TextIOWrapper(  # type: ignore[type-var]
                     _buffered(None, writer, None, writer_owner, size, "wb"),
                     encoding=encoding_,

@@ -91,16 +91,12 @@ def _validate(
 _T = TypeVar("_T")
 
 
-def _unique(
-    *objects: _T | None,
-) -> list[_T]:
-    obj: _T | None
-    result: list[_T]
-    result = []
-    for obj in objects:
-        if obj is not None and not any(obj is x for x in result):
-            result.append(obj)
-    return result
+def _unique(first: _T | None, second: _T | None = None) -> list[_T]:
+    if first is None:
+        return [] if second is None else [second]
+    if second is None or second is first:
+        return [first]
+    return [first, second]
 
 
 def _unsupported(operation: str) -> Never:
@@ -137,6 +133,7 @@ class _Raw(io.RawIOBase):
         super().__init__()
         self._reader = reader
         self._writer = writer
+        self._endpoints = _unique(reader, writer)
         self._owners = owners
         self.mode = mode
 
@@ -145,12 +142,10 @@ class _Raw(io.RawIOBase):
             raise ValueError("I/O operation on closed file")
 
     def _one(self: Self, /, operation: str) -> TextIO | IO[bytes]:
-        endpoints: list[TextIO | IO[bytes]]
         self._check()
-        endpoints = _unique(self._reader, self._writer)
-        if len(endpoints) != 1:
+        if len(self._endpoints) != 1:
             _unsupported(operation)
-        return endpoints[0]
+        return self._endpoints[0]
 
     def readable(self: Self, /) -> bool:
         self._check()
@@ -161,10 +156,8 @@ class _Raw(io.RawIOBase):
         return self._writer is not None
 
     def seekable(self: Self, /) -> bool:
-        endpoints: list[TextIO | IO[bytes]]
         self._check()
-        endpoints = _unique(self._reader, self._writer)
-        return len(endpoints) == 1 and endpoints[0].seekable()
+        return len(self._endpoints) == 1 and self._endpoints[0].seekable()
 
     def readinto(self: Self, /, b: Buffer) -> int | None:
         data: bytes | None
@@ -221,17 +214,13 @@ class _Raw(io.RawIOBase):
         return self._writer.truncate(size)  # type: ignore[arg-type]
 
     def isatty(self: Self, /) -> bool:
-        endpoints: list[TextIO | IO[bytes]]
         self._check()
-        endpoints = _unique(self._reader, self._writer)
-        return all([s.isatty() for s in endpoints])
+        return all([s.isatty() for s in self._endpoints])
 
     def flush(self: Self, /) -> None:
-        endpoints: list[TextIO | IO[bytes]]
         stream: TextIO | IO[bytes]
         self._check()
-        endpoints = _unique(self._reader, self._writer)
-        for stream in endpoints:
+        for stream in self._endpoints:
             stream.flush()
 
     def close(self: Self, /) -> None:

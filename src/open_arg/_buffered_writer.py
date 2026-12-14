@@ -38,8 +38,8 @@ class _Raw(io.RawIOBase):
     def __init__(
         self: Self,
         /,
-        writer: TextIO | IO[bytes] | None,
-        owner: TextIO | IO[bytes] | None,
+        writer: TextIO | IO[bytes],
+        owner: TextIO | IO[bytes],
         mode: str,
     ) -> None:
         super().__init__()
@@ -51,23 +51,17 @@ class _Raw(io.RawIOBase):
         if self.closed:
             raise ValueError("I/O operation on closed file")
 
-    def _one(self: Self, /, operation: str) -> TextIO | IO[bytes]:
-        self._check()
-        if self._writer is None:
-            raise io.UnsupportedOperation(operation)
-        return self._writer
-
     def readable(self: Self, /) -> bool:
         self._check()
         return False
 
     def writable(self: Self, /) -> bool:
         self._check()
-        return self._writer is not None
+        return True
 
     def seekable(self: Self, /) -> bool:
         self._check()
-        return self._writer is not None and self._writer.seekable()
+        return self._writer.seekable()
 
     def readinto(self: Self, /, b: Buffer) -> int | None:
         self._check()
@@ -75,21 +69,22 @@ class _Raw(io.RawIOBase):
 
     def write(self: Self, /, b: Buffer) -> int | None:
         write: abc.Callable[[Buffer], int | None]
-        writer: TextIO | IO[bytes]
         written: int | None
-        writer = self._one("write")
+        self._check()
         # A text-only writer used in binary mode must fail naturally.
-        write = writer.write  # type: ignore[assignment]
+        write = self._writer.write  # type: ignore[assignment]
         written = write(b)
         # Do not leave flushed bytes in an already-buffered output stream.
-        writer.flush()
+        self._writer.flush()
         return written
 
     def fileno(self: Self, /) -> int:
-        return self._one("fileno").fileno()
+        self._check()
+        return self._writer.fileno()
 
     def tell(self: Self, /) -> int:
-        return self._one("tell").tell()
+        self._check()
+        return self._writer.tell()
 
     def seek(
         self: Self,
@@ -97,27 +92,27 @@ class _Raw(io.RawIOBase):
         offset: SupportsIndex,
         whence: int = io.SEEK_SET,
     ) -> int:
-        return self._one("seek").seek(offset, whence)  # type: ignore[arg-type]
+        self._check()
+        return self._writer.seek(offset, whence)  # type: ignore[arg-type]
 
     def truncate(self: Self, /, size: SupportsIndex | None = None) -> int:
-        return self._one("truncate").truncate(size)  # type: ignore[arg-type]
+        self._check()
+        return self._writer.truncate(size)  # type: ignore[arg-type]
 
     def isatty(self: Self, /) -> bool:
         self._check()
-        return self._writer is None or bool(self._writer.isatty())
+        return bool(self._writer.isatty())
 
     def flush(self: Self, /) -> None:
         self._check()
-        if self._writer is not None:
-            self._writer.flush()
+        self._writer.flush()
 
     def close(self: Self, /) -> None:
         stack: contextlib.ExitStack
         if self.closed:
             return
         with contextlib.ExitStack() as stack:
-            if self._owner is not None:
-                stack.callback(self._owner.close)
+            stack.callback(self._owner.close)
             super().close()
 
 
@@ -136,8 +131,8 @@ def _buffered_writer(
     raw: _Raw
     raw_mode: str
     size: int
-    stdout: TextIO
-    stream: io.RawIOBase | io.BufferedWriter
+    stdout: TextIO | None
+    stream: io.BufferedWriter
     target: str
     writer: TextIO | IO[bytes] | None
     # Capture stdout before validation and retain its ownership.
@@ -149,18 +144,15 @@ def _buffered_writer(
             target, mode, buffering, encoding, errors, newline, closefd
         ) as probe:
             raw_mode = probe.mode
+    if stdout is None:
+        raise io.UnsupportedOperation("File or stream is not writable.")
     if isinstance(stdout, (io.RawIOBase, io.BufferedIOBase)):
         writer = stdout
     else:
         writer = getattr(stdout, "buffer", None)
         if writer is None:
             writer = stdout
-    size = (
-        buffering
-        if buffering > 1 or buffering == 0
-        else io.DEFAULT_BUFFER_SIZE
-    )
+    size = buffering if buffering > 1 else io.DEFAULT_BUFFER_SIZE
     raw = _Raw(writer, stdout, raw_mode)
-    stream = raw if size == 0 else io.BufferedWriter(raw, size)
-    with stream:
+    with io.BufferedWriter(raw, size) as stream:
         yield stream  # type: ignore[misc]
