@@ -42,10 +42,9 @@ def _validate(
     errors: str | None,
     newline: str | None,
     closefd: bool,
-) -> tuple[bool, bool, str]:
+) -> str:
     directory: str
     probe: IO[Any]
-    raw: IO[Any]
     target: str
     # Validate without accessing the captured standard streams.
     with tempfile.TemporaryDirectory() as directory:
@@ -56,25 +55,18 @@ def _validate(
         with open(
             target, mode, buffering, encoding, errors, newline, closefd
         ) as probe:
-            raw = (
-                probe if isinstance(probe, io.RawIOBase) else probe.raw  # type: ignore[attr-defined]
-            )
-            return probe.readable(), probe.writable(), raw.mode
+            return probe.mode
 
 
 _T = TypeVar("_T")
 
 
-def _unique(
-    *objects: _T | None,
-) -> list[_T]:
-    obj: _T | None
-    result: list[_T]
-    result = []
-    for obj in objects:
-        if obj is not None and not any(obj is x for x in result):
-            result.append(obj)
-    return result
+def _unique(first: _T | None, second: _T | None = None) -> list[_T]:
+    if first is None:
+        return [] if second is None else [second]
+    if second is None or second is first:
+        return [first]
+    return [first, second]
 
 
 def _unsupported(operation: str) -> Never:
@@ -83,12 +75,15 @@ def _unsupported(operation: str) -> Never:
 
 def _binary_layer(
     stream: TextIO | IO[bytes] | None,
-) -> IO[bytes] | None:
+) -> TextIO | IO[bytes] | None:
+    layer: IO[bytes] | None
     if stream is None:
         return None
     if isinstance(stream, (io.RawIOBase, io.BufferedIOBase)):
         return stream
-    return getattr(stream, "buffer", None)
+    # Duck-typed streams need not expose a .buffer.
+    layer = getattr(stream, "buffer", None)
+    return stream if layer is None else layer
 
 
 class _Raw(io.RawIOBase):
@@ -118,10 +113,13 @@ class _Raw(io.RawIOBase):
         if self.closed:
             raise ValueError("I/O operation on closed file")
 
+    def _endpoints(self: Self, /) -> list[TextIO | IO[bytes]]:
+        self._check()
+        return _unique(self._reader, self._writer)
+
     def _one(self: Self, /, operation: str) -> TextIO | IO[bytes]:
         endpoints: list[TextIO | IO[bytes]]
-        self._check()
-        endpoints = _unique(self._reader, self._writer)
+        endpoints = self._endpoints()
         if len(endpoints) != 1:
             _unsupported(operation)
         return endpoints[0]
@@ -136,8 +134,7 @@ class _Raw(io.RawIOBase):
 
     def seekable(self: Self, /) -> bool:
         endpoints: list[TextIO | IO[bytes]]
-        self._check()
-        endpoints = _unique(self._reader, self._writer)
+        endpoints = self._endpoints()
         return len(endpoints) == 1 and endpoints[0].seekable()
 
     def readinto(self: Self, /, b: Buffer) -> int | None:
@@ -195,17 +192,11 @@ class _Raw(io.RawIOBase):
         return self._writer.truncate(size)  # type: ignore[arg-type]
 
     def isatty(self: Self, /) -> bool:
-        endpoints: list[TextIO | IO[bytes]]
-        self._check()
-        endpoints = _unique(self._reader, self._writer)
-        return all([s.isatty() for s in endpoints])
+        return all([s.isatty() for s in self._endpoints()])
 
     def flush(self: Self, /) -> None:
-        endpoints: list[TextIO | IO[bytes]]
         stream: TextIO | IO[bytes]
-        self._check()
-        endpoints = _unique(self._reader, self._writer)
-        for stream in endpoints:
+        for stream in self._endpoints():
             stream.flush()
 
     def close(self: Self, /) -> None:
@@ -251,35 +242,6 @@ class _Pair(io.BufferedRWPair):
         return self._writer_raw.truncate(size)
 
 
-def _buffered(
-    reader: TextIO | IO[bytes] | None,
-    writer: TextIO | IO[bytes] | None,
-    reader_owner: TextIO | IO[bytes] | None,
-    writer_owner: TextIO | IO[bytes] | None,
-    size: int,
-    raw_mode: str,
-) -> io.RawIOBase | io.BufferedIOBase:
-    r: _Raw
-    raw: _Raw
-    w: _Raw
-    if reader is not None and writer is not None and reader is not writer:
-        if size == 0:
-            return _Raw(
-                reader, writer, _unique(reader_owner, writer_owner), raw_mode
-            )
-        r = _Raw(reader, None, _unique(reader_owner), "rb")
-        w = _Raw(None, writer, _unique(writer_owner), "wb")
-        return _Pair(r, w, size, raw_mode)
-    raw = _Raw(reader, writer, _unique(reader_owner, writer_owner), raw_mode)
-    if size == 0:
-        return raw
-    if reader is not None and writer is not None:
-        return io.BufferedRandom(raw, size)
-    if reader is not None:
-        return io.BufferedReader(raw, size)
-    return io.BufferedWriter(raw, size)
-
-
 @contextlib.contextmanager
 def _buffered_random(
     *,
@@ -290,35 +252,44 @@ def _buffered_random(
     mode: BufferedRandomMode,
     newline: str | None,
 ) -> abc.Iterator[TextIO | IO[bytes]]:
+    raw: _Raw
     raw_mode: str
     reader: TextIO | IO[bytes] | None
-    reader_owner: TextIO | None
-    reading: bool
+    reader_raw: _Raw
     size: int
     stdin: TextIO
     stdout: TextIO
     stream: io.RawIOBase | io.BufferedIOBase
     writer: TextIO | IO[bytes] | None
-    writer_owner: TextIO | None
-    writing: bool
+    writer_raw: _Raw
     # Capture before validation and retain these exact owners until closing.
     stdin, stdout = sys.stdin, sys.stdout
-    reading, writing, raw_mode = _validate(
-        mode, buffering, encoding, errors, newline, closefd
-    )
-    reader_owner = stdin if reading else None
-    writer_owner = stdout if writing else None
-    reader = _binary_layer(reader_owner)
-    writer = _binary_layer(writer_owner)
-    # Duck-typed streams need not expose a .buffer.
-    reader = reader if reader is not None else reader_owner
-    writer = writer if writer is not None else writer_owner
+    raw_mode = _validate(mode, buffering, encoding, errors, newline, closefd)
+    reader = _binary_layer(stdin)
+    writer = _binary_layer(stdout)
     size = (
         buffering
         if buffering > 1 or buffering == 0
         else io.DEFAULT_BUFFER_SIZE
     )
-    with _buffered(
-        reader, writer, reader_owner, writer_owner, size, raw_mode
-    ) as stream:
+    if (
+        size != 0
+        and reader is not None
+        and writer is not None
+        and reader is not writer
+    ):
+        reader_raw = _Raw(reader, None, _unique(stdin), "rb")
+        writer_raw = _Raw(None, writer, _unique(stdout), "wb")
+        stream = _Pair(reader_raw, writer_raw, size, raw_mode)
+    else:
+        raw = _Raw(reader, writer, _unique(stdin, stdout), raw_mode)
+        if size == 0:
+            stream = raw
+        elif reader is not None and writer is not None:
+            stream = io.BufferedRandom(raw, size)
+        elif reader is not None:
+            stream = io.BufferedReader(raw, size)
+        else:
+            stream = io.BufferedWriter(raw, size)
+    with stream:
         yield stream  # type: ignore[misc]
