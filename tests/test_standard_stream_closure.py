@@ -72,9 +72,7 @@ class TestStandardStreamClosure(unittest.TestCase):
                     stdin, stdout, mode, kwargs, exceptional
                 )
 
-                self._check_stream_states(
-                    stdin, stdout, stdin_fd, stdout_fd
-                )
+                self._check_stream_states(stdin, stdout, stdin_fd, stdout_fd)
 
     def _run_patched_case(
         self: Self,
