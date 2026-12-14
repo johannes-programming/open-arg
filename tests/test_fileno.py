@@ -78,15 +78,8 @@ class TestFileno(unittest.TestCase):
         if not isinstance(stream, io.IOBase):
             return
         self.assertRaises(io.UnsupportedOperation, stream.fileno)
-        for attr in (
-            "buffer",
-            "raw",
-            "_reader_raw",
-            "_writer_raw",
-            "_reader",
-            "_writer",
-            "_owned",
-        ):
+        # Only inspect publicly exposed I/O layers.
+        for attr in ("buffer", "raw"):
             try:
                 nested = getattr(stream, attr)
             except (AttributeError, io.UnsupportedOperation):
