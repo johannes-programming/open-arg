@@ -12,7 +12,6 @@ from typing import (
     IO,
     TYPE_CHECKING,
     Any,
-    Never,
     Self,
     SupportsIndex,
     TextIO,
@@ -30,20 +29,6 @@ if TYPE_CHECKING:
     )
 
 
-def _unsupported(operation: str) -> Never:
-    raise io.UnsupportedOperation(operation)
-
-
-def _binary_layer(
-    stream: TextIO | IO[bytes] | None,
-) -> IO[bytes] | None:
-    if stream is None:
-        return None
-    if isinstance(stream, (io.RawIOBase, io.BufferedIOBase)):
-        return stream
-    return getattr(stream, "buffer", None)
-
-
 class _Raw(io.RawIOBase):
     """Raw interface over the captured input stream's byte layer."""
 
@@ -52,8 +37,8 @@ class _Raw(io.RawIOBase):
     def __init__(
         self: Self,
         /,
-        reader: TextIO | IO[bytes] | None,
-        owner: TextIO | IO[bytes] | None,
+        reader: TextIO | IO[bytes],
+        owner: TextIO | IO[bytes],
         mode: str,
     ) -> None:
         super().__init__()
@@ -65,15 +50,9 @@ class _Raw(io.RawIOBase):
         if self.closed:
             raise ValueError("I/O operation on closed file")
 
-    def _one(self: Self, /, operation: str) -> TextIO | IO[bytes]:
-        self._check()
-        if self._reader is None:
-            _unsupported(operation)
-        return self._reader
-
     def readable(self: Self, /) -> bool:
         self._check()
-        return self._reader is not None
+        return True
 
     def writable(self: Self, /) -> bool:
         self._check()
@@ -81,21 +60,19 @@ class _Raw(io.RawIOBase):
 
     def seekable(self: Self, /) -> bool:
         self._check()
-        return self._reader is not None and self._reader.seekable()
+        return self._reader.seekable()
 
     def readinto(self: Self, /, b: Buffer) -> int | None:
         data: bytes | None
         readinto: abc.Callable[[memoryview], int | None] | None
         view: memoryview
         self._check()
-        if self._reader is None:
-            _unsupported("read")
         view = memoryview(b).cast("B")
         readinto = getattr(self._reader, "readinto1", None)
         if readinto is None:
             readinto = getattr(self._reader, "readinto", None)
         if readinto is not None:
-            return readinto(view)  # type: ignore[no-any-return]
+            return readinto(view)
         # A text-only reader used in binary mode must fail naturally.
         data = self._reader.read(len(view))  # type: ignore[assignment]
         if data is None:
@@ -105,13 +82,15 @@ class _Raw(io.RawIOBase):
 
     def write(self: Self, /, b: Buffer) -> int | None:
         self._check()
-        _unsupported("write")
+        raise io.UnsupportedOperation("write")
 
     def fileno(self: Self, /) -> int:
-        return self._one("fileno").fileno()
+        self._check()
+        return self._reader.fileno()
 
     def tell(self: Self, /) -> int:
-        return self._one("tell").tell()
+        self._check()
+        return self._reader.tell()
 
     def seek(
         self: Self,
@@ -119,28 +98,27 @@ class _Raw(io.RawIOBase):
         offset: SupportsIndex,
         whence: int = io.SEEK_SET,
     ) -> int:
-        return self._one("seek").seek(offset, whence)  # type: ignore[arg-type]
+        self._check()
+        return self._reader.seek(offset, whence)  # type: ignore[arg-type]
 
     def truncate(self: Self, /, size: SupportsIndex | None = None) -> int:
         self._check()
-        _unsupported("truncate")
+        raise io.UnsupportedOperation("truncate")
 
     def isatty(self: Self, /) -> bool:
         self._check()
-        return self._reader is None or bool(self._reader.isatty())
+        return bool(self._reader.isatty())
 
     def flush(self: Self, /) -> None:
         self._check()
-        if self._reader is not None:
-            self._reader.flush()
+        self._reader.flush()
 
     def close(self: Self, /) -> None:
         stack: contextlib.ExitStack
         if self.closed:
             return
         with contextlib.ExitStack() as stack:
-            if self._owner is not None:
-                stack.callback(self._owner.close)
+            stack.callback(self._owner.close)
             super().close()
 
 
@@ -153,35 +131,30 @@ def _buffered_reader(
     errors: str | None,
     mode: BufferedReaderMode,
     newline: str | None,
-) -> abc.Iterator[TextIO | IO[bytes]]:
+) -> abc.Iterator[io.BufferedReader]:
     probe: IO[Any]
     raw: _Raw
     raw_mode: str
     reader: TextIO | IO[bytes] | None
     size: int
     stdin: TextIO
-    stream: io.RawIOBase | io.BufferedIOBase
+    stream: io.BufferedReader
     # Capture stdin before validation and retain its ownership.
     stdin = sys.stdin
     with open(
         os.devnull, mode, buffering, encoding, errors, newline, closefd
     ) as probe:
         raw_mode = probe.mode
-    reader = _binary_layer(stdin)
-    if reader is None:
+    if isinstance(stdin, (io.RawIOBase, io.BufferedIOBase)):
         reader = stdin
-    size = (
-        buffering
-        if buffering > 1 or buffering == 0
-        else io.DEFAULT_BUFFER_SIZE
-    )
-    raw = _Raw(reader, stdin, raw_mode)
-    if size == 0:
-        stream = raw
-    elif reader is not None:
-        stream = io.BufferedReader(raw, size)
     else:
-        # Preserve the failure when no standard input stream is available.
-        stream = io.BufferedWriter(raw, size)
-    with stream:
-        yield stream  # type: ignore[misc]
+        reader = getattr(stdin, "buffer", None)
+        if reader is None:
+            reader = stdin
+    if reader is None:
+        # Preserve the original failure when stdin is unavailable.
+        raise io.UnsupportedOperation("File or stream is not writable.")
+    size = buffering if buffering > 1 else io.DEFAULT_BUFFER_SIZE
+    raw = _Raw(reader, stdin, raw_mode)
+    with io.BufferedReader(raw, size) as stream:
+        yield stream
