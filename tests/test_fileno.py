@@ -94,8 +94,8 @@ class TestFileno(unittest.TestCase):
                 self._check_simulated_fileno("r+b", source, source)
 
     def test_mixed_endpoint_fileno(self: Self, /) -> None:
-        source: IO[str]
         sink: io.StringIO
+        source: IO[str]
         with (
             tempfile.TemporaryFile(mode="w+") as source,
             io.StringIO() as sink,

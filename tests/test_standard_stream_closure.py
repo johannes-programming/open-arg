@@ -9,12 +9,12 @@ import tempfile
 import unittest
 import weakref
 from pathlib import Path
-from typing import IO, Self, TypedDict
+from typing import IO, Final, Self, TypedDict
 from unittest.mock import patch
 
 from open_arg import open_arg
 
-MODES = ("r", "w", "a", "x", "r+", "w+", "a+", "x+")
+MODES: Final[tuple[str, ...]] = ("r", "w", "a", "x", "r+", "w+", "a+", "x+")
 
 
 class _CloseKwargs(TypedDict, total=False):
@@ -202,14 +202,17 @@ class TestStandardStreamClosure(unittest.TestCase):
             self.assertEqual(buffer.getvalue(), b"output")
 
     def test_unused_wrappers_are_not_retained(self: Self, /) -> None:
-        buffering: int
-        bufferings: tuple[int, ...]
         mode: str
         for mode in ("r", "w", "r+", "rb", "wb", "r+b"):
-            bufferings = (-1, 0) if "b" in mode else (-1,)
-            for buffering in bufferings:
-                with self.subTest(mode=mode, buffering=buffering):
-                    self._check_wrapper_references(mode, buffering)
+            self._check_wrapper_reference_mode(mode)
+
+    def _check_wrapper_reference_mode(self: Self, /, mode: str) -> None:
+        buffering: int
+        bufferings: tuple[int, ...]
+        bufferings = (-1, 0) if "b" in mode else (-1,)
+        for buffering in bufferings:
+            with self.subTest(mode=mode, buffering=buffering):
+                self._check_wrapper_references(mode, buffering)
 
     def _check_wrapper_references(
         self: Self, /, mode: str, buffering: int
@@ -244,18 +247,21 @@ class TestStandardStreamClosure(unittest.TestCase):
         self.assertTrue(stream.closed)
 
     def test_dash_requires_closefd(self: Self, /) -> None:
-        buffering: int
-        bufferings: tuple[int, ...]
         mode: str
         for mode in ("r", "w", "r+", "rb", "wb", "r+b"):
-            bufferings = (-1, 0) if "b" in mode else (-1,)
-            for buffering in bufferings:
-                with (
-                    self.subTest(mode=mode, buffering=buffering),
-                    self.assertRaises(ValueError),
-                    open_arg("-", mode, buffering=buffering, closefd=False),
-                ):
-                    pass
+            self._check_dash_closefd_mode(mode)
+
+    def _check_dash_closefd_mode(self: Self, /, mode: str) -> None:
+        buffering: int
+        bufferings: tuple[int, ...]
+        bufferings = (-1, 0) if "b" in mode else (-1,)
+        for buffering in bufferings:
+            with (
+                self.subTest(mode=mode, buffering=buffering),
+                self.assertRaises(ValueError),
+                open_arg("-", mode, buffering=buffering, closefd=False),
+            ):
+                pass
 
 
 if __name__ == "__main__":
