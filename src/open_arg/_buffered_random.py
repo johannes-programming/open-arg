@@ -77,8 +77,6 @@ def _binary_layer(
 class _Raw(io.RawIOBase):
     """Raw interface over at most one captured byte stream."""
 
-    name = "-"
-
     def __init__(
         self: Self,
         /,
@@ -90,7 +88,17 @@ class _Raw(io.RawIOBase):
         self._reader = reader
         self._writer = writer
         self._endpoint = reader if reader is not None else writer
-        self.mode = mode
+        self.name = "-"
+        self._mode = mode
+
+    @property
+    def mode(self: Self, /) -> str:
+        return self._mode
+
+    @property
+    def closefd(self: Self, /) -> bool:
+        # The simulation owns its own layer, not the borrowed endpoints.
+        return True
 
     def _check(self: Self, /) -> None:
         if self.closed:
@@ -182,8 +190,6 @@ class _Raw(io.RawIOBase):
 class _Pair(io.BufferedRWPair):
     """Buffered duplex streams without a common exposed raw file."""
 
-    name = "-"
-
     def __init__(
         self: Self,
         /,
@@ -193,9 +199,17 @@ class _Pair(io.BufferedRWPair):
         mode: str,
     ) -> None:
         super().__init__(reader, writer, size)
-        self.mode = mode
+        self._mode = mode
         self._reader_raw = reader
         self._writer_raw = writer
+
+    @property
+    def name(self: Self, /) -> str:
+        return "-"
+
+    @property
+    def mode(self: Self, /) -> str:
+        return self._mode
 
     @property
     def raw(self: Self, /) -> Never:

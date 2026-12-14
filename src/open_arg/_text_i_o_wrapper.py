@@ -110,14 +110,11 @@ _Stream = TypeVar("_Stream", bound=TextIO | IO[bytes])
 class _View(io.IOBase, Generic[_Stream]):
     """Common operations on the applicable captured streams."""
 
-    name = "-"
-
     def __init__(
         self: Self,
         /,
         reader: _Stream | None,
         writer: _Stream | None,
-        mode: str,
     ) -> None:
         super().__init__()
         self._reader = reader
@@ -126,7 +123,6 @@ class _View(io.IOBase, Generic[_Stream]):
         self._endpoint = (
             self._endpoints[0] if len(self._endpoints) == 1 else None
         )
-        self.mode = mode
 
     def _check(self: Self, /) -> None:
         if self.closed:
@@ -134,6 +130,10 @@ class _View(io.IOBase, Generic[_Stream]):
 
     def _one(self: Self, /, operation: str) -> _Stream:
         self._check()
+        return self._metadata_endpoint(operation)
+
+    def _metadata_endpoint(self: Self, /, operation: str) -> _Stream:
+        # Metadata remains accessible after the simulation is closed.
         if self._endpoint is None:
             _unsupported(operation)
         return self._endpoint
@@ -179,6 +179,26 @@ class _View(io.IOBase, Generic[_Stream]):
 class _Raw(_View[TextIO | IO[bytes]], io.RawIOBase):
     """Raw interface over at most one captured byte stream."""
 
+    def __init__(
+        self: Self,
+        /,
+        reader: TextIO | IO[bytes] | None,
+        writer: TextIO | IO[bytes] | None,
+        mode: str,
+    ) -> None:
+        super().__init__(reader, writer)
+        self.name = "-"
+        self._mode = mode
+
+    @property
+    def mode(self: Self, /) -> str:
+        return self._mode
+
+    @property
+    def closefd(self: Self, /) -> bool:
+        # The simulation owns its own layer, not the borrowed endpoints.
+        return True
+
     def readinto(self: Self, /, b: Buffer) -> int | None:
         data: bytes | None
         readinto: abc.Callable[[memoryview], int | None] | None
@@ -221,8 +241,6 @@ class _Raw(_View[TextIO | IO[bytes]], io.RawIOBase):
 class _Pair(io.BufferedRWPair):
     """Buffered duplex streams without a common exposed raw file."""
 
-    name = "-"
-
     def __init__(
         self: Self,
         /,
@@ -232,9 +250,17 @@ class _Pair(io.BufferedRWPair):
         mode: str,
     ) -> None:
         super().__init__(reader, writer, size)
-        self.mode = mode
+        self._mode = mode
         self._reader_raw = reader
         self._writer_raw = writer
+
+    @property
+    def name(self: Self, /) -> str:
+        return "-"
+
+    @property
+    def mode(self: Self, /) -> str:
+        return self._mode
 
     @property
     def raw(self: Self, /) -> Never:
@@ -282,8 +308,13 @@ class _TextView(_View[TextIO], io.TextIOBase):
         owned: TextIO | None,
         mode: str,
     ) -> None:
-        super().__init__(reader, writer, mode)
+        super().__init__(reader, writer)
+        self.mode = mode
         self._owned = owned
+
+    @property
+    def name(self: Self, /) -> str:
+        return "-"
 
     def _read(self: Self, /) -> TextIO:
         self._check()
@@ -299,23 +330,38 @@ class _TextView(_View[TextIO], io.TextIOBase):
 
     @property
     def encoding(self: Self, /) -> str | None:  # type: ignore[override]
-        return self._one("encoding").encoding
+        return self._metadata_endpoint("encoding").encoding
 
     @property
     def errors(self: Self, /) -> str | None:  # type: ignore[override]
-        return self._one("errors").errors
+        return self._metadata_endpoint("errors").errors
 
     @property
     def newlines(self: Self, /) -> str | tuple[str, ...] | None:  # type: ignore[override]
-        return self._read().newlines if self._reader is not None else None
+        return self._reader.newlines if self._reader is not None else None
 
     @property
     def buffer(self: Self, /) -> IO[bytes]:
-        return self._one("buffer").buffer
+        return self._metadata_endpoint("buffer").buffer
 
     @property
     def line_buffering(self: Self, /) -> bool:
-        return getattr(self._one("line_buffering"), "line_buffering", False)
+        return getattr(
+            self._metadata_endpoint("line_buffering"),
+            "line_buffering",
+            False,
+        )
+
+    @property
+    def write_through(self: Self, /) -> bool:
+        endpoint: TextIO
+        value: bool
+        endpoint = self._metadata_endpoint("write_through")
+        try:
+            value = getattr(endpoint, "write_through")
+        except AttributeError:
+            _unsupported("write_through")
+        return value
 
     def read(self: Self, /, size: SupportsIndex | None = -1) -> str:
         return self._read().read(size)  # type: ignore[arg-type]

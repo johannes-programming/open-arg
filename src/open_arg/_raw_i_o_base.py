@@ -119,8 +119,6 @@ class _Raw(io.RawIOBase):
     Distinct endpoints have no single position.
     """
 
-    name = "-"
-
     def __init__(
         self: Self,
         /,
@@ -132,7 +130,17 @@ class _Raw(io.RawIOBase):
         self._reader = reader
         self._writer = writer
         self._endpoints = _unique(reader, writer)
-        self.mode = mode
+        self.name = "-"
+        self._mode = mode
+
+    @property
+    def mode(self: Self, /) -> str:
+        return self._mode
+
+    @property
+    def closefd(self: Self, /) -> bool:
+        # The simulation owns its own layer, not the borrowed endpoints.
+        return True
 
     def _check(self: Self, /) -> None:
         if self.closed:

@@ -33,8 +33,6 @@ if TYPE_CHECKING:
 class _Raw(io.RawIOBase):
     """Raw interface over the captured output stream's byte layer."""
 
-    name = "-"
-
     def __init__(
         self: Self,
         /,
@@ -43,7 +41,17 @@ class _Raw(io.RawIOBase):
     ) -> None:
         super().__init__()
         self._writer = writer
-        self.mode = mode
+        self.name = "-"
+        self._mode = mode
+
+    @property
+    def mode(self: Self, /) -> str:
+        return self._mode
+
+    @property
+    def closefd(self: Self, /) -> bool:
+        # The simulation owns its own layer, not the borrowed endpoints.
+        return True
 
     def _check(self: Self, /) -> None:
         if self.closed:
