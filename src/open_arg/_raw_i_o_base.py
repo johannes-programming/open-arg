@@ -133,15 +133,6 @@ class _Raw(io.RawIOBase):
         self.name = "-"
         self._mode = mode
 
-    @property
-    def mode(self: Self, /) -> str:
-        return self._mode
-
-    @property
-    def closefd(self: Self, /) -> bool:
-        # The simulation owns its own layer, not the borrowed endpoints.
-        return True
-
     def _check(self: Self, /) -> None:
         if self.closed:
             raise ValueError("I/O operation on closed file")
@@ -152,17 +143,32 @@ class _Raw(io.RawIOBase):
             _unsupported(operation)
         return self._endpoints[0]
 
+    @property
+    def closefd(self: Self, /) -> bool:
+        # The simulation owns its own layer, not the borrowed endpoints.
+        return True
+
+    def fileno(self: Self, /) -> int:
+        self._check()
+        _unsupported("fileno")
+
+    def flush(self: Self, /) -> None:
+        stream: TextIO | IO[bytes]
+        self._check()
+        for stream in self._endpoints:
+            stream.flush()
+
+    def isatty(self: Self, /) -> bool:
+        self._check()
+        return all([s.isatty() for s in self._endpoints])
+
+    @property
+    def mode(self: Self, /) -> str:
+        return self._mode
+
     def readable(self: Self, /) -> bool:
         self._check()
         return self._reader is not None
-
-    def writable(self: Self, /) -> bool:
-        self._check()
-        return self._writer is not None
-
-    def seekable(self: Self, /) -> bool:
-        self._check()
-        return len(self._endpoints) == 1 and self._endpoints[0].seekable()
 
     def readinto(self: Self, /, b: Buffer) -> int | None:
         data: bytes | None
@@ -184,6 +190,31 @@ class _Raw(io.RawIOBase):
         view[: len(data)] = data
         return len(data)
 
+    def seek(
+        self: Self,
+        /,
+        offset: SupportsIndex,
+        whence: int = io.SEEK_SET,
+    ) -> int:
+        return self._one("seek").seek(offset, whence)  # type: ignore[arg-type]
+
+    def seekable(self: Self, /) -> bool:
+        self._check()
+        return len(self._endpoints) == 1 and self._endpoints[0].seekable()
+
+    def tell(self: Self, /) -> int:
+        return self._one("tell").tell()
+
+    def truncate(self: Self, /, size: SupportsIndex | None = None) -> int:
+        self._check()
+        if self._writer is None:
+            _unsupported("truncate")
+        return self._writer.truncate(size)  # type: ignore[arg-type]
+
+    def writable(self: Self, /) -> bool:
+        self._check()
+        return self._writer is not None
+
     def write(self: Self, /, b: Buffer) -> int | None:
         write: abc.Callable[[Buffer], int | None]
         written: int | None
@@ -197,37 +228,6 @@ class _Raw(io.RawIOBase):
         # bytes stranded in an already-buffered captured output stream.
         self._writer.flush()
         return written
-
-    def fileno(self: Self, /) -> int:
-        self._check()
-        _unsupported("fileno")
-
-    def tell(self: Self, /) -> int:
-        return self._one("tell").tell()
-
-    def seek(
-        self: Self,
-        /,
-        offset: SupportsIndex,
-        whence: int = io.SEEK_SET,
-    ) -> int:
-        return self._one("seek").seek(offset, whence)  # type: ignore[arg-type]
-
-    def truncate(self: Self, /, size: SupportsIndex | None = None) -> int:
-        self._check()
-        if self._writer is None:
-            _unsupported("truncate")
-        return self._writer.truncate(size)  # type: ignore[arg-type]
-
-    def isatty(self: Self, /) -> bool:
-        self._check()
-        return all([s.isatty() for s in self._endpoints])
-
-    def flush(self: Self, /) -> None:
-        stream: TextIO | IO[bytes]
-        self._check()
-        for stream in self._endpoints:
-            stream.flush()
 
 
 @contextlib.contextmanager

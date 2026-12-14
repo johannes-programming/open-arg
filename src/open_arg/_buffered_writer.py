@@ -44,34 +44,63 @@ class _Raw(io.RawIOBase):
         self.name = "-"
         self._mode = mode
 
-    @property
-    def mode(self: Self, /) -> str:
-        return self._mode
+    def _check(self: Self, /) -> None:
+        if self.closed:
+            raise ValueError("I/O operation on closed file")
 
     @property
     def closefd(self: Self, /) -> bool:
         # The simulation owns its own layer, not the borrowed endpoints.
         return True
 
-    def _check(self: Self, /) -> None:
-        if self.closed:
-            raise ValueError("I/O operation on closed file")
+    def fileno(self: Self, /) -> int:
+        self._check()
+        raise io.UnsupportedOperation("fileno")
+
+    def flush(self: Self, /) -> None:
+        self._check()
+        self._writer.flush()
+
+    def isatty(self: Self, /) -> bool:
+        self._check()
+        return bool(self._writer.isatty())
+
+    @property
+    def mode(self: Self, /) -> str:
+        return self._mode
 
     def readable(self: Self, /) -> bool:
         self._check()
         return False
 
-    def writable(self: Self, /) -> bool:
+    def readinto(self: Self, /, b: Buffer) -> int | None:
         self._check()
-        return True
+        raise io.UnsupportedOperation("read")
+
+    def seek(
+        self: Self,
+        /,
+        offset: SupportsIndex,
+        whence: int = io.SEEK_SET,
+    ) -> int:
+        self._check()
+        return self._writer.seek(offset, whence)  # type: ignore[arg-type]
 
     def seekable(self: Self, /) -> bool:
         self._check()
         return self._writer.seekable()
 
-    def readinto(self: Self, /, b: Buffer) -> int | None:
+    def tell(self: Self, /) -> int:
         self._check()
-        raise io.UnsupportedOperation("read")
+        return self._writer.tell()
+
+    def truncate(self: Self, /, size: SupportsIndex | None = None) -> int:
+        self._check()
+        return self._writer.truncate(size)  # type: ignore[arg-type]
+
+    def writable(self: Self, /) -> bool:
+        self._check()
+        return True
 
     def write(self: Self, /, b: Buffer) -> int | None:
         write: abc.Callable[[Buffer], int | None]
@@ -83,35 +112,6 @@ class _Raw(io.RawIOBase):
         # Do not leave flushed bytes in an already-buffered output stream.
         self._writer.flush()
         return written
-
-    def fileno(self: Self, /) -> int:
-        self._check()
-        raise io.UnsupportedOperation("fileno")
-
-    def tell(self: Self, /) -> int:
-        self._check()
-        return self._writer.tell()
-
-    def seek(
-        self: Self,
-        /,
-        offset: SupportsIndex,
-        whence: int = io.SEEK_SET,
-    ) -> int:
-        self._check()
-        return self._writer.seek(offset, whence)  # type: ignore[arg-type]
-
-    def truncate(self: Self, /, size: SupportsIndex | None = None) -> int:
-        self._check()
-        return self._writer.truncate(size)  # type: ignore[arg-type]
-
-    def isatty(self: Self, /) -> bool:
-        self._check()
-        return bool(self._writer.isatty())
-
-    def flush(self: Self, /) -> None:
-        self._check()
-        self._writer.flush()
 
 
 @contextlib.contextmanager

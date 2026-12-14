@@ -43,30 +43,34 @@ class _Raw(io.RawIOBase):
         self.name = "-"
         self._mode = mode
 
-    @property
-    def mode(self: Self, /) -> str:
-        return self._mode
+    def _check(self: Self, /) -> None:
+        if self.closed:
+            raise ValueError("I/O operation on closed file")
 
     @property
     def closefd(self: Self, /) -> bool:
         # The simulation owns its own layer, not the borrowed endpoints.
         return True
 
-    def _check(self: Self, /) -> None:
-        if self.closed:
-            raise ValueError("I/O operation on closed file")
+    def fileno(self: Self, /) -> int:
+        self._check()
+        raise io.UnsupportedOperation("fileno")
+
+    def flush(self: Self, /) -> None:
+        self._check()
+        self._reader.flush()
+
+    def isatty(self: Self, /) -> bool:
+        self._check()
+        return bool(self._reader.isatty())
+
+    @property
+    def mode(self: Self, /) -> str:
+        return self._mode
 
     def readable(self: Self, /) -> bool:
         self._check()
         return True
-
-    def writable(self: Self, /) -> bool:
-        self._check()
-        return False
-
-    def seekable(self: Self, /) -> bool:
-        self._check()
-        return self._reader.seekable()
 
     def readinto(self: Self, /, b: Buffer) -> int | None:
         data: bytes | None
@@ -86,18 +90,6 @@ class _Raw(io.RawIOBase):
         view[: len(data)] = data
         return len(data)
 
-    def write(self: Self, /, b: Buffer) -> int | None:
-        self._check()
-        raise io.UnsupportedOperation("write")
-
-    def fileno(self: Self, /) -> int:
-        self._check()
-        raise io.UnsupportedOperation("fileno")
-
-    def tell(self: Self, /) -> int:
-        self._check()
-        return self._reader.tell()
-
     def seek(
         self: Self,
         /,
@@ -107,17 +99,25 @@ class _Raw(io.RawIOBase):
         self._check()
         return self._reader.seek(offset, whence)  # type: ignore[arg-type]
 
+    def seekable(self: Self, /) -> bool:
+        self._check()
+        return self._reader.seekable()
+
+    def tell(self: Self, /) -> int:
+        self._check()
+        return self._reader.tell()
+
     def truncate(self: Self, /, size: SupportsIndex | None = None) -> int:
         self._check()
         raise io.UnsupportedOperation("truncate")
 
-    def isatty(self: Self, /) -> bool:
+    def writable(self: Self, /) -> bool:
         self._check()
-        return bool(self._reader.isatty())
+        return False
 
-    def flush(self: Self, /) -> None:
+    def write(self: Self, /, b: Buffer) -> int | None:
         self._check()
-        self._reader.flush()
+        raise io.UnsupportedOperation("write")
 
 
 @contextlib.contextmanager
