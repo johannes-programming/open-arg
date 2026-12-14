@@ -89,7 +89,8 @@ owning text wrappers alive for as long as their byte layers are in use.
 For ``"-"``, ``closefd`` must be true. Closing a simulation flushes and closes
 its own layers without closing the borrowed standard streams or their layers.
 
-Some features can, when both standard streams are invoked (e.g. ``"+" in mode``) 
+Some features (e.g. ``fileno``) can, 
+when both standard streams are invoked (e.g. ``"+" in mode``) 
 neither apply meaningfully to both
 nor provide any good reason to pick one of the two.
 Such features always raise ``io.UnsupportedOperation``,
