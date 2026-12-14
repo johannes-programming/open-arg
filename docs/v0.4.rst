@@ -74,7 +74,7 @@ Within the type annotations the simulation adopts the criteria for valid argumen
 from ``open`` and also adopts the reactions to invalid arguments from ``open``.
 (The only difference is, grace of the above code,
 that ``open_arg`` does not accept a ``file``
-that ``SupportsIndex`` with a broken ``__index__`` magic method.)
+with a broken ``__index__`` magic method.)
 
 Streams and lifetime
 """"""""""""""""""""
@@ -88,12 +88,12 @@ owning text wrappers alive for as long as their byte layers are in use.
 
 For ``"-"``, ``closefd`` must be true. Closing a simulation flushes and closes
 its own layers without closing the borrowed standard streams or their layers.
-The ``fileno()`` method of every open simulation layer raises
-``io.UnsupportedOperation``, irrespective of the mode or underlying streams.
 
-If both standard streams are invoked (e.g. ``"+" in mode``) but a feature
-can neither meaningfully be applied to both nor has reason to pick one of the
-two then ``io.UnsupportedOperation`` is raised.
+Some features can, when both standard streams are invoked (e.g. ``"+" in mode``) 
+neither apply meaningfully to both
+nor provide any good reason to pick one of the two.
+Such features always raise ``io.UnsupportedOperation``,
+even in situations where there is only one standard stream invoked.
 
 Testing
 -------
