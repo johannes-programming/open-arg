@@ -6,13 +6,9 @@ __all__: list[str] = ["_text_i_o_wrapper"]
 
 import contextlib
 import io
-import os
-import sys
-import tempfile
 from typing import (
     IO,
     TYPE_CHECKING,
-    Any,
     Generic,
     Never,
     Self,
@@ -46,37 +42,6 @@ if TYPE_CHECKING:
         | Literal["w"]
         | Literal["x"],
     )
-
-
-def _validate(
-    mode: str,
-    buffering: int,
-    encoding: str | None,
-    errors: str | None,
-    newline: str | None,
-    closefd: bool,
-) -> tuple[bool, bool, str, str | None, str | None]:
-    directory: str
-    probe: IO[Any]
-    target: str
-    text: TextIO
-    # Validate with open() without accessing the captured streams.
-    with tempfile.TemporaryDirectory() as directory:
-        target = os.path.join(directory, "-")
-        if "r" in mode:
-            with open(target, "wb"):
-                pass
-        with open(
-            target, mode, buffering, encoding, errors, newline, closefd
-        ) as probe:
-            text = probe  # type: ignore[assignment]
-            return (
-                text.readable(),
-                text.writable(),
-                text.buffer.raw.mode,  # type: ignore[attr-defined]
-                text.encoding,
-                text.errors,
-            )
 
 
 _T = TypeVar("_T")
@@ -392,36 +357,26 @@ class _TextView(_View[TextIO], io.TextIOBase):
 @contextlib.contextmanager
 def _text_i_o_wrapper(
     *,
+    stdin: TextIO | None,
+    stdout: TextIO | None,
+    reading: bool,
+    writing: bool,
+    raw_mode: str,
+    mode: str,
     buffering: int,
-    closefd: bool,
     encoding: str | None,
     errors: str | None,
-    mode: TextIOWrapperMode,
     newline: str | None,
 ) -> abc.Iterator[TextIO | IO[bytes]]:
     buffer: io.BufferedIOBase
     construction: contextlib.ExitStack
-    encoding_: str | None
-    errors_: str | None
     owned: TextIO | None
     r: TextIO | None
-    raw_mode: str
     reader: TextIO | IO[bytes] | None
-    reading: bool
     size: int
-    stdin: TextIO | None
-    stdout: TextIO | None
     stream: TextIO | IO[bytes]
     w: TextIO | None
     writer: TextIO | IO[bytes] | None
-    writing: bool
-    # Capture before validation.
-    stdin, stdout = sys.stdin, sys.stdout
-    reading, writing, raw_mode, encoding_, errors_ = _validate(
-        mode, buffering, encoding, errors, newline, closefd
-    )
-    stdin = stdin if reading else None
-    stdout = stdout if writing else None
     reader = _binary_layer(stdin)
     writer = _binary_layer(stdout)
     size = buffering if buffering > 1 else io.DEFAULT_BUFFER_SIZE
@@ -436,8 +391,8 @@ def _text_i_o_wrapper(
             if reader is not None:
                 r = io.TextIOWrapper(  # type: ignore[type-var]
                     _buffered(reader, None, size, "rb"),
-                    encoding=encoding_,
-                    errors=errors_,
+                    encoding=encoding,
+                    errors=errors,
                     newline=newline,
                 )
                 owned = r
@@ -445,8 +400,8 @@ def _text_i_o_wrapper(
             elif writer is not None:
                 w = io.TextIOWrapper(  # type: ignore[type-var]
                     _buffered(None, writer, size, "wb"),
-                    encoding=encoding_,
-                    errors=errors_,
+                    encoding=encoding,
+                    errors=errors,
                     newline=newline,
                     line_buffering=buffering == 1
                     or (buffering < 0 and writer.isatty()),
@@ -459,8 +414,8 @@ def _text_i_o_wrapper(
             construction.callback(buffer.close)
             stream = io.TextIOWrapper(  # type: ignore[type-var]
                 buffer,
-                encoding=encoding_,
-                errors=errors_,
+                encoding=encoding,
+                errors=errors,
                 newline=newline,
                 line_buffering=buffering == 1
                 or (buffering < 0 and buffer.isatty()),

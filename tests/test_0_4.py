@@ -426,6 +426,8 @@ class OpenArgTests(unittest.TestCase):
         cases = (
             {"mode": ""},
             {"mode": "rr"},
+            {"mode": "rr", "buffering": 2**100},
+            {"mode": "rr", "encoding": "utf-8\0"},
             {"mode": "rw"},
             {"mode": "rbt"},
             {"mode": "r?"},

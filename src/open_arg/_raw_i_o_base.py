@@ -6,9 +6,6 @@ __all__: list[str] = ["_raw_i_o_base"]
 
 import contextlib
 import io
-import os
-import sys
-import tempfile
 from typing import (
     IO,
     TYPE_CHECKING,
@@ -64,28 +61,6 @@ if TYPE_CHECKING:
         | Literal["w"]
         | Literal["x"],
     )
-
-
-def _validate(
-    mode: str,
-    encoding: str | None,
-    errors: str | None,
-    newline: str | None,
-    closefd: bool,
-) -> tuple[bool, bool, str]:
-    directory: str
-    probe: IO[Any]
-    target: str
-    # Validate with open() without accessing the captured streams.
-    with tempfile.TemporaryDirectory() as directory:
-        target = os.path.join(directory, "-")
-        if "r" in mode:
-            with open(target, "wb"):
-                pass
-        with open(
-            target, mode, 0, encoding, errors, newline, closefd
-        ) as probe:
-            return probe.readable(), probe.writable(), probe.mode
 
 
 _T = TypeVar("_T")
@@ -233,27 +208,13 @@ class _Raw(io.RawIOBase):
 @contextlib.contextmanager
 def _raw_i_o_base(
     *,
-    closefd: bool,
-    encoding: str | None,
-    errors: str | None,
-    mode: Mode,
-    newline: str | None,
+    stdin: TextIO | None,
+    stdout: TextIO | None,
+    raw_mode: str,
 ) -> abc.Iterator[TextIO | IO[bytes]]:
-    raw_mode: str
     reader: TextIO | IO[bytes] | None
-    reading: bool
-    stdin: TextIO | None
-    stdout: TextIO | None
     stream: Any
     writer: TextIO | IO[bytes] | None
-    writing: bool
-    # Capture before validation.
-    stdin, stdout = sys.stdin, sys.stdout
-    reading, writing, raw_mode = _validate(
-        mode, encoding, errors, newline, closefd
-    )
-    stdin = stdin if reading else None
-    stdout = stdout if writing else None
     reader = _binary_layer(stdin)
     writer = _binary_layer(stdout)
     # Fall back to duck-typed streams that do not expose a byte layer.

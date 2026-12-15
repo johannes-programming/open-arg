@@ -6,12 +6,9 @@ __all__: list[str] = ["_buffered_reader"]
 
 import contextlib
 import io
-import os
-import sys
 from typing import (
     IO,
     TYPE_CHECKING,
-    Any,
     Self,
     SupportsIndex,
     TextIO,
@@ -123,26 +120,14 @@ class _Raw(io.RawIOBase):
 @contextlib.contextmanager
 def _buffered_reader(
     *,
+    stdin: TextIO | None,
+    raw_mode: str,
     buffering: int,
-    closefd: bool,
-    encoding: str | None,
-    errors: str | None,
-    mode: BufferedReaderMode,
-    newline: str | None,
 ) -> abc.Iterator[io.BufferedReader]:
-    probe: IO[Any]
     raw: _Raw
-    raw_mode: str
     reader: TextIO | IO[bytes] | None
     size: int
-    stdin: TextIO
     stream: io.BufferedReader
-    # Capture stdin before validation.
-    stdin = sys.stdin
-    with open(
-        os.devnull, mode, buffering, encoding, errors, newline, closefd
-    ) as probe:
-        raw_mode = probe.mode
     if isinstance(stdin, (io.RawIOBase, io.BufferedIOBase)):
         reader = stdin
     else:

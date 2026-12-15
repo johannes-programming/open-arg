@@ -6,13 +6,9 @@ __all__: list[str] = ["_buffered_random"]
 
 import contextlib
 import io
-import os
-import sys
-import tempfile
 from typing import (
     IO,
     TYPE_CHECKING,
-    Any,
     Never,
     Self,
     SupportsIndex,
@@ -32,29 +28,6 @@ if TYPE_CHECKING:
         | Literal["+bw", "+wb", "b+w", "bw+", "w+b", "wb+"]
         | Literal["+bx", "+xb", "b+x", "bx+", "x+b", "xb+"],
     )
-
-
-def _validate(
-    mode: str,
-    buffering: int,
-    encoding: str | None,
-    errors: str | None,
-    newline: str | None,
-    closefd: bool,
-) -> str:
-    directory: str
-    probe: IO[Any]
-    target: str
-    # Validate without accessing the captured standard streams.
-    with tempfile.TemporaryDirectory() as directory:
-        target = os.path.join(directory, "-")
-        if "r" in mode:
-            with open(target, "wb"):
-                pass
-        with open(
-            target, mode, buffering, encoding, errors, newline, closefd
-        ) as probe:
-            return probe.mode
 
 
 def _unsupported(operation: str) -> Never:
@@ -228,26 +201,18 @@ class _Pair(io.BufferedRWPair):
 @contextlib.contextmanager
 def _buffered_random(
     *,
+    stdin: TextIO | None,
+    stdout: TextIO | None,
+    raw_mode: str,
     buffering: int,
-    closefd: bool,
-    encoding: str | None,
-    errors: str | None,
-    mode: BufferedRandomMode,
-    newline: str | None,
 ) -> abc.Iterator[TextIO | IO[bytes]]:
     raw: _Raw
-    raw_mode: str
     reader: TextIO | IO[bytes] | None
     reader_raw: _Raw
     size: int
-    stdin: TextIO | None
-    stdout: TextIO | None
     stream: io.BufferedIOBase
     writer: TextIO | IO[bytes] | None
     writer_raw: _Raw
-    # Capture before validation.
-    stdin, stdout = sys.stdin, sys.stdout
-    raw_mode = _validate(mode, buffering, encoding, errors, newline, closefd)
     reader = _binary_layer(stdin)
     writer = _binary_layer(stdout)
     del stdin, stdout

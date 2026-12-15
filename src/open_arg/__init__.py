@@ -5,11 +5,15 @@ from __future__ import annotations
 __all__: list[str] = ["open_arg"]
 
 import contextlib
+import io
 import operator
 import os
+import sys
+import tempfile
 from typing import (
     IO,
     TYPE_CHECKING,
+    Any,
     Final,
     SupportsIndex,
     TextIO,
@@ -153,90 +157,93 @@ def open_arg(
 ) -> abc.Iterator[TextIO | IO[bytes]]:
     "..."
     buffering_: int
-    chars: set[str]
     cm: contextlib.AbstractContextManager[TextIO | IO[bytes]]
-    count: int
+    directory: str
     file_: int | str
+    probe: Any
+    raw_mode: str
+    reading: bool
+    stdin: TextIO | None
+    stdout: TextIO | None
     stream: TextIO | IO[bytes]
+    target: str
+    writing: bool
 
     if isinstance(file, SupportsIndex):
         file_ = operator.index(file)
     else:
         file_ = os.fsdecode(file)
-    buffering_ = operator.index(buffering)
 
     if file_ != "-":
-        cm = open(  # type: ignore[call-overload, misc]
+        with open(  # type: ignore[call-overload, misc]
             file=file_,
             mode=mode,
-            buffering=buffering_,
+            buffering=buffering,
             encoding=encoding,
             errors=errors,
             newline=newline,
             closefd=closefd,
             opener=opener,
-        )
-    elif mode not in MODES:
-        mode.encode("utf-8")
-        if "\0" in mode:
-            raise ValueError("embedded null character")
-        chars = set(mode)
-        if chars - set("rwaxbt+") or len(chars) != len(mode):
-            raise ValueError(f"invalid mode: {mode!r}")
-        if "b" in chars and "t" in chars:
-            raise ValueError("can't have text and binary mode at once")
-        count = len(chars & set("rwax"))
-        if count > 1:
-            raise ValueError(
-                "must have exactly one of create/read/write/append mode"
-            )
-        raise ValueError(
-            "Must have exactly one of create/read/write/append "
-            "mode and at most one plus"
-        )
-    elif buffering_ == 0:
+        ) as stream:
+            yield stream
+        return
+
+    # Capture the streams before validating the simulation arguments.
+    stdin, stdout = sys.stdin, sys.stdout
+    buffering_ = operator.index(buffering)
+    with tempfile.TemporaryDirectory() as directory:
+        target = os.path.join(directory, "-")
+        if "r" in mode:
+            with open(target, "wb"):
+                pass
+        with open(
+            target, mode, buffering_, encoding, errors, newline, closefd
+        ) as probe:
+            reading, writing = probe.readable(), probe.writable()
+            if isinstance(probe, io.TextIOWrapper):
+                raw_mode = probe.buffer.raw.mode  # type: ignore[attr-defined]
+                encoding, errors = probe.encoding, probe.errors
+            else:
+                raw_mode = probe.mode
+
+    if buffering_ == 0:
         cm = _raw_i_o_base(
-            encoding=encoding,
-            errors=errors,
-            mode=mode,
-            newline=newline,
-            closefd=closefd,
+            stdin=stdin if reading else None,
+            stdout=stdout if writing else None,
+            raw_mode=raw_mode,
         )
     elif mode in BUFFERED_RANDOM_MODES:
         cm = _buffered_random(
-            mode=mode,
+            stdin=stdin,
+            stdout=stdout,
+            raw_mode=raw_mode,
             buffering=buffering_,
-            encoding=encoding,
-            errors=errors,
-            newline=newline,
-            closefd=closefd,
         )
     elif mode in BUFFERED_READER_MODES:
         cm = _buffered_reader(
-            mode=mode,
+            stdin=stdin,
+            raw_mode=raw_mode,
             buffering=buffering_,
-            encoding=encoding,
-            errors=errors,
-            newline=newline,
-            closefd=closefd,
         )
     elif mode in BUFFERED_WRITER_MODES:
         cm = _buffered_writer(
-            mode=mode,
+            stdout=stdout,
+            raw_mode=raw_mode,
             buffering=buffering_,
-            encoding=encoding,
-            errors=errors,
-            newline=newline,
-            closefd=closefd,
         )
     else:
         cm = _text_i_o_wrapper(
+            stdin=stdin if reading else None,
+            stdout=stdout if writing else None,
+            reading=reading,
+            writing=writing,
+            raw_mode=raw_mode,
             mode=mode,
             buffering=buffering_,
             encoding=encoding,
             errors=errors,
             newline=newline,
-            closefd=closefd,
         )
+    del stdin, stdout
     with cm as stream:
         yield stream

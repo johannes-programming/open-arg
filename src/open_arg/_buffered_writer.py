@@ -6,13 +6,9 @@ __all__: list[str] = ["_buffered_writer"]
 
 import contextlib
 import io
-import os
-import sys
-import tempfile
 from typing import (
     IO,
     TYPE_CHECKING,
-    Any,
     Self,
     SupportsIndex,
     TextIO,
@@ -117,31 +113,14 @@ class _Raw(io.RawIOBase):
 @contextlib.contextmanager
 def _buffered_writer(
     *,
+    stdout: TextIO | None,
+    raw_mode: str,
     buffering: int,
-    closefd: bool,
-    encoding: str | None,
-    errors: str | None,
-    mode: BufferedWriterMode,
-    newline: str | None,
 ) -> abc.Iterator[TextIO | IO[bytes]]:
-    directory: str
-    probe: IO[Any]
     raw: _Raw
-    raw_mode: str
     size: int
-    stdout: TextIO | None
     stream: io.BufferedWriter
-    target: str
     writer: TextIO | IO[bytes] | None
-    # Capture stdout before validation.
-    stdout = sys.stdout
-    # Validate with open() without accessing the captured stream.
-    with tempfile.TemporaryDirectory() as directory:
-        target = os.path.join(directory, "-")
-        with open(
-            target, mode, buffering, encoding, errors, newline, closefd
-        ) as probe:
-            raw_mode = probe.mode
     if stdout is None:
         raise io.UnsupportedOperation("File or stream is not writable.")
     if isinstance(stdout, (io.RawIOBase, io.BufferedIOBase)):
