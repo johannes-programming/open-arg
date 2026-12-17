@@ -6,7 +6,7 @@ requires = [
 
 [project]
 name = "open-arg"
-version = "0.4.1"
+version = "1.0.0"
 description = "Open arg that is a file."
 readme.content-type = "text/x-rst"
 readme.file = "README.rst"
@@ -32,9 +32,7 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
     "Typing :: Typed",
 ]
-dependencies = [
-    "typing-extensions<5,>=4.14",
-]
+dependencies = []
 urls.Download = "https://pypi.org/project/open-arg/#files"
 urls.Index = "https://pypi.org/project/open-arg/"
 urls.Source = "https://github.com/johannes-programming/open-arg/"
