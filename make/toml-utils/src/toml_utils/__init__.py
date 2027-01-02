@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from superparsing import SuperParser, SuperParserError
 
-from toml_utils import canonicalize, get, sort
+from toml_utils import canonicalize, get, sort, update
 
 if TYPE_CHECKING:
     from collections import abc
@@ -41,6 +41,10 @@ def main(args: abc.Iterable[str] | None = None) -> int:
             help="Sort TOML.",
             name="sort",
         )
+        parser.add_sub(
+            help="Update TOML.",
+            name="update",
+        )
         try:
             parsed = parser.parse_args(args)
         except SuperParserError as exc:
@@ -58,12 +62,14 @@ def main(args: abc.Iterable[str] | None = None) -> int:
         return get.main(parsed[1:])
     if parsed[0] == "sort":
         return sort.main(parsed[1:])
+    if parsed[0] == "update":
+        return update.main(parsed[1:])
     logging.error(f"Unknown util: {parsed[0]!r}")
     return 1
 
 
 def run(
-    util: Literal["canonicalize", "get", "sort"],
+    util: Literal["canonicalize", "get", "sort", "update"],
     /,
     *args: Any,
     **kwargs: Any,
@@ -75,6 +81,8 @@ def run(
         get.run(*args, **kwargs)
     elif util == "sort":
         sort.run(*args, **kwargs)
+    elif util == "update":
+        update.run(*args, **kwargs)
     raise TypeError(f"Unknown util: {util!r}")
 
 

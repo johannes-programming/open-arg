@@ -17,6 +17,7 @@ import tomli_w
 from open_arg import open_arg
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
+from wcmatch import glob
 
 if TYPE_CHECKING:
     import io
@@ -192,10 +193,12 @@ def get_scripts(file: str, /) -> dict[str, str]:
 
 def main(args: abc.Iterable[str] | None = None) -> int:
     """Run the project canonicalization command-line interface."""
-    space: argparse.Namespace
+    kwargs: dict[str, Any]
+    targets: abc.Sequence[str]
     try:
-        space = parse_args(args)
-        run(*space.include)
+        kwargs = vars(parse_args(args))
+        targets = kwargs.pop("targets")
+        run(*targets, **kwargs)
     except SystemExit as exit:
         if isinstance(exit.code, int):
             return int(exit.code)
@@ -216,18 +219,17 @@ def parse_args(args: abc.Iterable[str] | None = None) -> argparse.Namespace:
         fromfile_prefix_chars="@",
     )
     parser.add_argument(
-        "--exclude",
-        action="append",
-        default=[],
+        "targets",
+        metavar="TARGET",
+        nargs="*",
     )
-    parser.add_argument("include", nargs="*")
     return parser.parse_args(args)
 
 
-def run(*include: str, exclude: abc.Iterable[str] = ()) -> None:
+def run(*targets: str) -> None:
     """Canonicalize all matching project files."""
     file: str
-    for file in filelisting.file_list(*include, exclude=exclude):
+    for file in select_files(targets):
         run_file(file)
 
 
@@ -255,9 +257,6 @@ def run_file_project(data: dict[str, Any], /, *, file: str) -> dict[str, Any]:
         map(run_file_project_dependency, data["dependencies"])
     )
     data["name"] = name
-    if not isinstance(data["readme"], dict):
-        data["readme"] = {"file": data["readme"]}
-    data["readme"]["content-type"] = "text/x-rst"
     data["urls"]["Download"] = f"https://pypi.org/project/{name}/#files"
     data["urls"]["Index"] = f"https://pypi.org/project/{name}/"
     data["urls"]["Source"] = f"https://github.com/johannes-programming/{name}/"
@@ -276,42 +275,16 @@ def run_file_project_dependency(dependency: str) -> str:
 
 def run_file_tool(data: dict[str, Any], /) -> dict[str, Any]:
     """Canonicalize the tool configuration table."""
-    data["mypy"] = run_file_tool_mypy(data.get("mypy", dict()))
-    data["pyproject-fmt"] = run_file_tool_pyproject_fmt(
-        data.get("pyproject-fmt", dict())
-    )
     data["ruff"] = run_file_tool_ruff(data.get("ruff", dict()))
-    return data
-
-
-def run_file_tool_mypy(data: dict[str, Any], /) -> dict[str, Any]:
-    """Set default mypy configuration values."""
-    data.setdefault("files", ["."])
-    data.setdefault("python_version", "3.11")
-    data.setdefault("strict", True)
-    return data
-
-
-def run_file_tool_pyproject_fmt(data: dict[str, Any], /) -> dict[str, Any]:
-    """Set default pyproject-fmt configuration values."""
-    data.setdefault("indent", 4)
-    data.setdefault("keep_full_version", True)
-    data.setdefault("max_supported_python", "3.15")
     return data
 
 
 def run_file_tool_ruff(data: dict[str, Any], /) -> dict[str, Any]:
     """Set default Ruff settings and required lint rules."""
-    data.setdefault("indent-width", 4)
-    data.setdefault("line-length", 79)
-    data.setdefault("preview", False)
-    data.setdefault("format", dict())
-    data["format"].setdefault("indent-style", "space")
     data.setdefault("lint", dict())
     data["lint"]["select"] = run_file_tool_ruff_select(
         data["lint"].get("select", [])
     )
-    data.setdefault("required-version", "<1,>=0.17")
     return data
 
 
@@ -321,6 +294,11 @@ def run_file_tool_ruff_select(data: list[str]) -> list[str]:
     ans = [x for x in data if (set(string.digits) & set(x))]
     ans = list(sorted({*ans, *SELECT}))
     return ans
+
+
+def select_files(patterns: abc.Sequence[str], /) -> list[str]:
+    """..."""
+    return glob.glob(patterns, flags=glob.GLOBSTAR | glob.NEGATE | glob.NODIR)
 
 
 if __name__ == "__main__":

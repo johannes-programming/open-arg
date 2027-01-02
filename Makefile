@@ -31,6 +31,7 @@ build: beautiful make-open-arg
 
 canonicalize: make-open-arg
 	conda run -n make-open-arg pip install -e make/toml-utils >/dev/null;
+	conda run -n make-open-arg python -m toml_utils update --after=make/after.toml --deep=-1 -- '**/pyproject.toml' ;
 	conda run -n make-open-arg python -m toml_utils canonicalize -- '**/pyproject.toml' ;
 
 clean:
@@ -144,8 +145,9 @@ test test-version: dist make-open-arg logs
 
 toml-sorted: make-open-arg
 	conda run -n make-open-arg pip install -e make/toml-utils >/dev/null;
-	conda run -n make-open-arg python -m toml_utils sort @make/toml-sorted-all.txt;
-	conda run -n make-open-arg python -m toml_utils sort @make/toml-sorted-pyproject.txt;
+	conda run -n make-open-arg python -m toml_utils sort @make/toml-sort-all.txt;
+	conda run -n make-open-arg python -m toml_utils sort @make/toml-sort-after.txt;
+	conda run -n make-open-arg python -m toml_utils sort @make/toml-sort-pyproject.txt;
 
 upload: make-open-arg
 	conda run -n make-open-arg pip install 'twine<7,>=5.2' >/dev/null;

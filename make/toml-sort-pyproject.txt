@@ -1,0 +1,16 @@
+--sort
+--key=project
+--key=classifiers
+--sort
+--key=project
+--key=dependencies
+--sort
+--key=project
+--key=urls
+--sort
+--key=tool
+--key=ruff
+--key=lint
+--key=select
+--
+**/pyproject.toml

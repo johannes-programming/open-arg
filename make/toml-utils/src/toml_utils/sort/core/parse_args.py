@@ -36,11 +36,6 @@ def parse_args(args: abc.Iterable[str] | None = None) -> argparse.Namespace:
         dest="instructions",
     )
     parser.add_argument(
-        "--exclude",
-        action="append",
-        default=[],
-    )
-    parser.add_argument(
         "--index",
         action="append",
         dest="instructions",
@@ -64,9 +59,9 @@ def parse_args(args: abc.Iterable[str] | None = None) -> argparse.Namespace:
         dest="instructions",
     )
     parser.add_argument(
-        "include",
+        "targets",
+        metavar="TARGET",
         nargs="*",
-        default=[],
     )
     parser.set_defaults(instructions=[])
     return parser.parse_args(args)

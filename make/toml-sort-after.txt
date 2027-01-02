@@ -7,15 +7,6 @@
 --sort
 --key=project
 --sort
---key=project
---key=classifiers
---sort
---key=project
---key=dependencies
---sort
---key=project
---key=urls
---sort
 --key=tool
 --sort
 --key=tool
@@ -27,10 +18,6 @@
 --key=tool
 --key=ruff
 --key=lint
---sort
---key=tool
---key=ruff
---key=lint
---key=select
 --
 **/pyproject.toml
+make/after.toml

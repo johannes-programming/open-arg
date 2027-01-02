@@ -7,8 +7,8 @@ __all__: list[str] = ["run"]
 import tomllib
 from typing import TYPE_CHECKING, Any, overload
 
-import filelisting
 import tomli_w
+from wcmatch import glob
 
 from ..enum.Instruction import Instruction
 from ..enum.Selector import Selector
@@ -34,15 +34,14 @@ def parse_instructions(
 
 
 def run(
-    *include: str,
-    exclude: abc.Iterable[str] = (),
+    *targets: str,
     instructions: abc.Iterable[Instruction | Selector | int | str] = (),
 ) -> None:
     """Apply sorting instructions to all matching TOML files."""
     file: str
     parsed: list[tuple[Instruction, list[Selector | int | str]]]
     parsed = parse_instructions(instructions)
-    for file in filelisting.file_list(*include, exclude=exclude):
+    for file in select_files(targets):
         run_instructions_on_file(file, parsed=parsed)
 
 
@@ -181,3 +180,8 @@ def run_instructions_on_file(
         )
     with open(file, "wb") as ostream:
         tomli_w.dump(data, ostream)
+
+
+def select_files(patterns: abc.Sequence[str], /) -> list[str]:
+    """..."""
+    return glob.glob(patterns, flags=glob.GLOBSTAR | glob.NEGATE | glob.NODIR)

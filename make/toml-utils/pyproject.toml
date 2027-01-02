@@ -36,6 +36,7 @@ dependencies = [
     "packaging<27,>=26.3",
     "superparsing<0.7,>=0.6",
     "tomli-w<2,>=1.2",
+    "wcmatch<14,>=13.0",
 ]
 urls.Download = "https://pypi.org/project/toml-utils/#files"
 urls.Index = "https://pypi.org/project/toml-utils/"

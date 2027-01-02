@@ -1,0 +1,44 @@
+[build-system]
+build-backend = "setuptools.build_meta"
+requires = [
+    "setuptools>=77.0",
+]
+
+[project]
+authors = [
+    { name = "Johannes", email = "johannes.programming@gmail.com" },
+]
+license = "MIT"
+license-files = [
+    "LICENSE.txt",
+]
+requires-python = ">=3.11"
+
+[project.readme]
+content-type = "text/x-rst"
+file = "README.rst"
+
+[project.scripts]
+
+[tool.mypy]
+files = [
+    ".",
+]
+python_version = "3.11"
+strict = true
+
+[tool.pyproject-fmt]
+indent = 4
+keep_full_version = true
+max_supported_python = "3.15"
+
+[tool.ruff]
+indent-width = 4
+line-length = 79
+preview = false
+required-version = "<1,>=0.17"
+
+[tool.ruff.format]
+indent-style = "space"
+
+[tool.ruff.lint]
