@@ -1,6 +1,6 @@
 .ONESHELL:
 .NOTPARALLEL:
-.PHONY: all add amend beautiful beautiful-other beautiful-py beautiful-toml black build canonicalize clean commit commit-version dist echo isort jacobus jacobus-other jacobus-py jacobus-toml logs make-open-arg py311 py312 py313 py314 py315 pypi pyproject-fmt rebase reset reset-author ruff ruff-unsafe test test-version toml-sorted upload version
+.PHONY: all add amend beautiful beautiful-other beautiful-py beautiful-toml black build canonicalize clean commit commit-version diff dist echo isort jacobus jacobus-other jacobus-py jacobus-toml logs make-open-arg py311 py312 py313 py314 py315 pypi pyproject-fmt rebase reset reset-author ruff ruff-unsafe test test-version toml-sorted upload version
 SHELL := /bin/zsh
 .SHELLFLAGS := -ec
 
@@ -127,7 +127,7 @@ test-version: IGNORE_FAILURE :=
 
 test test-version: dist make-open-arg logs
 	conda run -n make-open-arg python -m pip install "ruff<1,>=0.17";
-	conda run -n make-open-arg ruff check --no-fix --exit-zero . >logs/ruff-check.out.txt 2>logs/ruff-check.err.txt $(IGNORE_FAILURE);
+	conda run -n make-open-arg ruff check --no-fix . >logs/ruff-check.out.txt 2>logs/ruff-check.err.txt $(IGNORE_FAILURE);
 	conda run -n make-open-arg ruff format --check . >logs/ruff-format.out.txt 2>logs/ruff-format.err.txt $(IGNORE_FAILURE);
 	conda run -n make-open-arg pip install "style-checker<0.3,>=0.2.46";
 	conda run -n make-open-arg python -m style_checker -- "**/*.py" > logs/style.out.txt 2> logs/style.err.txt $(IGNORE_FAILURE);
